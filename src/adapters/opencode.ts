@@ -1,0 +1,30 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { statSync } from "node:fs";
+import { UnsupportedFormatError } from "../errors.js";
+import type { Adapter, ReadResult, SessionRef, ToolId } from "../types.js";
+
+export const TOOL: ToolId = "opencode";
+export const schemaVersion = 3;
+
+function opencodeDir(): string {
+  return join(homedir(), ".local", "share", "opencode", "storage");
+}
+
+export const opencodeAdapter: Adapter = {
+  name: TOOL,
+  schemaVersion,
+  detect() {
+    try {
+      return statSync(opencodeDir()).isDirectory();
+    } catch {
+      return false;
+    }
+  },
+  list(): SessionRef[] {
+    return [];
+  },
+  async read(): Promise<ReadResult> {
+    throw new UnsupportedFormatError("OpenCode adapter not implemented yet");
+  },
+};

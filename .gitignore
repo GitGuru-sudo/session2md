@@ -1,0 +1,8 @@
+dist/
+node_modules/
+.pnpm-store/
+coverage/
+*.log
+.session2md/
+npm-debug.log*
+.yarn-integrity
