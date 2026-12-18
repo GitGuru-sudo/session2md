@@ -704,6 +704,55 @@ test('CLI hook failures stay silent and log diagnostics while ordinary errors re
   assert.match(log, /Unknown tool: invalid/);
 });
 
+for (const value of ['1', 'true', 'yes', 'on', 'TRUE']) {
+  test(`environment hook ${value} suppresses and logs errors before config resolves`, async () => {
+    const f = await fixture();
+    process.env.SESSION2MD_HOOK = value;
+    for (const args of [
+      ['--quiet', '--unknown'],
+      ['--quiet', '--from', 'invalid'],
+      ['--quiet', '--from'],
+    ]) {
+      assert.deepEqual(await cli(f.cwd, ...args), { code: 0, stdout: '', stderr: '' });
+    }
+    const log = (await lastHookLogLines()).join('\n');
+    assert.match(log, /Unknown flag: --unknown/);
+    assert.match(log, /Unknown tool: invalid/);
+    assert.match(log, /--from requires a value/);
+  });
+}
+
+test('early hook detection respects explicit false, repeated flags, and argument boundaries', async () => {
+  const f = await fixture();
+  process.env.SESSION2MD_HOOK = 'true';
+  for (const args of [
+    ['--hook=false', '--unknown'],
+    ['--unknown', '--hook=false'],
+    ['--hook', '--hook=false', '--from', 'invalid'],
+    ['--hook=false', '--from', 'codex'],
+  ]) {
+    const result = await cli(f.cwd, ...args);
+    assert.ok(result.code > 0);
+    assert.notEqual(result.stderr, '');
+  }
+  assert.deepEqual(await cli(f.cwd, '--hook=false', '--hook', '--unknown'), {
+    code: 0,
+    stdout: '',
+    stderr: '',
+  });
+  delete process.env.SESSION2MD_HOOK;
+  for (const args of [
+    ['--unknown', '--', '--hook'],
+    ['--out', '--hook'],
+  ]) {
+    assert.equal((await cli(f.cwd, ...args)).code, 2);
+  }
+  for (const value of ['false', '0', 'off', 'invalid']) {
+    process.env.SESSION2MD_HOOK = value;
+    assert.equal((await cli(f.cwd, '--unknown')).code, 2);
+  }
+});
+
 test('hook exports use the internal directory, suppress fatal errors, and reject escaped paths', async () => {
   const f = await fixture();
   const result = await cli(f.cwd, '--hook', '--from', 'claude', '--json');

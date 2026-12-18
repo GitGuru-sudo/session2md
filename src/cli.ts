@@ -5,7 +5,7 @@ import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { exportSession, exportSessions, listSessions } from './index.js';
 import { Session2mdError, UsageError } from './errors.js';
-import { debugEnabled, loadConfig } from './config.js';
+import { debugEnabled, hookEnabledFromEnv, loadConfig } from './config.js';
 import { cleanupTempFiles } from './io.js';
 import { SessionCache } from './cache.js';
 import { ADAPTERS } from './adapters/registry.js';
@@ -143,10 +143,21 @@ export async function run(argv: string[]): Promise<number> {
   let config: ResolvedConfig | undefined;
   let debug =
     debugEnabled() || argv.slice(2).some((arg) => arg === '--debug' || arg === '--debug=true');
-  let hook = argv.slice(2).some((arg) => arg === '--hook' || arg === '--hook=true');
+  // Detect hook mode before parsing can fail, preserving CLI precedence over the environment.
+  let hook = hookEnabledFromEnv();
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') break;
+    if (arg === '--from' || arg === '--out') {
+      i++;
+      continue;
+    }
+    if (arg === '--hook' || arg === '--hook=true') hook = true;
+    else if (arg === '--hook=false') hook = false;
+  }
   try {
     const parsed = parseArgs(argv.slice(2));
-    hook = parsed.flags.hook === true;
+    hook = typeof parsed.flags.hook === 'boolean' ? parsed.flags.hook : hookEnabledFromEnv();
     debug ||= parsed.flags.debug === true;
     if (parsed.flags.version === true) {
       console.log(VERSION);
@@ -162,7 +173,7 @@ export async function run(argv: string[]): Promise<number> {
     if (config.list && config.all) throw new UsageError('Choose --list or --all');
     return await dispatch(parsed.command, parsed.args, config);
   } catch (error) {
-    if (config?.hook === true || hook) {
+    if (config?.hook ?? hook) {
       await logHookError(error);
       return 0;
     }
