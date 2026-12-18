@@ -1,12 +1,28 @@
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
-import { lstat, readFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { errorCode, isWithin, writeFileAtomic } from './io.js';
 import { UsageError } from './errors.js';
 import { withFileLock } from './lock.js';
 
+async function canonicalPath(target: string): Promise<string> {
+  let ancestor = resolve(target);
+  for (;;) {
+    try {
+      return resolve(await realpath(ancestor), relative(ancestor, resolve(target)));
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      const parent = dirname(ancestor);
+      if (parent === ancestor) throw error;
+      ancestor = parent;
+    }
+  }
+}
+
 export async function appendGitignore(root: string, paths: string[]): Promise<void> {
+  root = await realpath(root);
+  paths = await Promise.all(paths.map(canonicalPath));
   const path = join(root, '.gitignore');
   await withFileLock(`${path}.session2md.lock`, async () => {
     let before = '';

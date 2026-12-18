@@ -269,6 +269,19 @@ test('gitignore appends literal export paths once, preserves content, and reject
   await assert.rejects(appendGitignore(cwd, [dirname(cwd)]), /outside/);
 });
 
+test('gitignore accepts parent aliases and rejects symlink escapes', async () => {
+  const cwd = await fixture();
+  const alias = join(dirname(cwd), 'project-alias');
+  const outside = join(dirname(cwd), 'outside');
+  await mkdir(outside);
+  await symlink(cwd, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  await appendGitignore(cwd, [join(alias, 'notes', 'chat.md')]);
+  assert.equal(await readFile(join(cwd, '.gitignore'), 'utf8'), '/notes/chat.md\n');
+  await symlink(outside, join(cwd, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(appendGitignore(cwd, [join(cwd, 'escape', 'chat.md')]), /outside/);
+  assert.equal(await readFile(join(cwd, '.gitignore'), 'utf8'), '/notes/chat.md\n');
+});
+
 test('interactive gitignore offer uses stderr and only writes after yes', async (t) => {
   const cwd = await fixture();
   const git = spawnSync('git', ['init', '--quiet', cwd], { windowsHide: true });

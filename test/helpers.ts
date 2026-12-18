@@ -1,11 +1,11 @@
 import { beforeEach, afterEach } from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const roots: string[] = [];
 export async function isolatedTemp(prefix: string): Promise<string> {
-  const root = await mkdtemp(prefix);
+  const root = await realpath(await mkdtemp(prefix));
   roots.push(root);
   return root;
 }
