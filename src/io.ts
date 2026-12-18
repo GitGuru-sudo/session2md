@@ -67,8 +67,15 @@ export function isDirectory(path: string): boolean {
 }
 
 export function samePath(a: string, b: string): boolean {
-  const normalize = (path: string): string =>
-    process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
+  const normalize = (path: string): string => {
+    let absolute = resolve(path);
+    try {
+      absolute = realpathSync(absolute);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT' && errorCode(error) !== 'ENOTDIR') mapFsError(error, path);
+    }
+    return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+  };
   return normalize(a) === normalize(b);
 }
 
