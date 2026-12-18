@@ -9,6 +9,7 @@ import {
   readdir,
   symlink,
   utimes,
+  cp,
 } from 'node:fs/promises';
 import { join, dirname, sep } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -806,8 +807,28 @@ test('doctor JSON and all completions include supported commands and safety flag
   }
 });
 
+test('CLI version follows installed package metadata after a release version bump', async () => {
+  const f = await fixture();
+  const installed = join(f.cwd, 'installed-package');
+  await mkdir(installed);
+  await cp(new URL('../dist/', import.meta.url), join(installed, 'dist'), { recursive: true });
+  await writeFile(
+    join(installed, 'package.json'),
+    JSON.stringify({ name: 'session2md', type: 'module', version: '9.8.7' })
+  );
+  const result = spawnSync(process.execPath, [join(installed, 'dist', 'cli.js'), '--version'], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '9.8.7');
+});
+
 test('entrypoint works through an npm-style symlink and importing another cli.js has no side effects', async (t) => {
   const f = await fixture();
+  const { version } = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8')
+  ) as { version: string };
   const entry = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const importer = join(f.cwd, 'cli.js');
   await writeFile(
@@ -827,7 +848,7 @@ test('entrypoint works through an npm-style symlink and importing another cli.js
         encoding: 'utf8',
         windowsHide: true,
       });
-      assert.equal(direct.stdout.trim(), '0.1.0');
+      assert.equal(direct.stdout.trim(), version);
       return;
     }
     throw error;
@@ -837,7 +858,7 @@ test('entrypoint works through an npm-style symlink and importing another cli.js
     windowsHide: true,
   });
   assert.equal(result.status, 0);
-  assert.equal(result.stdout.trim(), '0.1.0');
+  assert.equal(result.stdout.trim(), version);
 });
 
 test('git repositories warn for exports without an ignore rule', async (t) => {

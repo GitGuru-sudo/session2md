@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -15,7 +15,11 @@ import { sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
-const VERSION = '0.1.0';
+const VERSION = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  }
+).version;
 const VALUE_FLAGS = new Set(['from', 'out']);
 const BOOL_FLAGS = new Set([
   'all',

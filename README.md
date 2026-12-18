@@ -178,6 +178,8 @@ npm pack --dry-run
 
 Tests use temporary session/cache directories, restore environment variables, and include deterministic corrupt-record fuzzing. Coverage enforces an 85% minimum for statements, functions, and lines. CI runs Node 22 and 24 on Windows, macOS, and Linux.
 
-The publish workflow runs on a published GitHub release, checks that the tag is `v` plus the package version, reruns validation, and publishes with npm provenance. Configure the repository's `NPM_TOKEN` secret with a publish token for `session2md`. Release Please maintains version and changelog PRs from conventional commits. To let releases created by Release Please trigger the publish workflow, configure `RELEASE_PLEASE_TOKEN` with a repository token that can write contents and pull requests. With the default GitHub token, publish the release manually to trigger publishing. No registry publish happens during local development.
+Release Please maintains one version and changelog PR from conventional commits. Merge any number of regular PRs into `main` to accumulate changes; these merges do not publish to npm. When ready, review and merge the release PR. Release Please creates the version tag and GitHub release, then calls the publish workflow directly using its release outputs. This works with the default GitHub token and does not require a separate GitHub PAT.
+
+Configure the repository's `NPM_TOKEN` Actions secret with a publish token scoped to `session2md`. The publish workflow builds the release tag, verifies that the tag and CLI version match `package.json`, reruns validation, and publishes with npm provenance. It also supports GitHub releases published manually. Publishing is serialized per release tag. No registry publish happens during local development or when an ordinary PR is merged.
 
 MIT licensed. See [LICENSE](LICENSE).
