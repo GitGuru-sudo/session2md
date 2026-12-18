@@ -162,7 +162,10 @@ export async function run(argv: string[]): Promise<number> {
     if (config.list && config.all) throw new UsageError('Choose --list or --all');
     return await dispatch(parsed.command, parsed.args, config);
   } catch (error) {
-    if (config?.hook === true || hook) await logHookError(error);
+    if (config?.hook === true || hook) {
+      await logHookError(error);
+      return 0;
+    }
     const message =
       error instanceof Error
         ? debug
@@ -170,11 +173,7 @@ export async function run(argv: string[]): Promise<number> {
           : error.message
         : String(error);
     console.error(message);
-    return config?.hook === true || hook
-      ? 0
-      : error instanceof Session2mdError
-        ? error.exitCode
-        : 1;
+    return error instanceof Session2mdError ? error.exitCode : 1;
   }
 }
 

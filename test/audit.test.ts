@@ -38,6 +38,7 @@ import {
 } from '../dist/io.js';
 import { SessionCache, tailHash } from '../dist/cache.js';
 import { withFileLock } from '../dist/lock.js';
+import { lastHookLogLines } from '../dist/hook-log.js';
 import {
   PermissionError,
   SessionNotFoundError,
@@ -656,6 +657,53 @@ test('atomic write failures remove temp files; source/output collisions are bloc
   assert.equal(await tailHash(f.path, 1000000), '');
 });
 
+for (const merged of [false, true]) {
+  test(`${merged ? 'merged' : 'single'} exports reject source collisions through directory aliases`, async () => {
+    const f = await fixture();
+    const alias = join(f.cwd, 'source-alias');
+    await symlink(dirname(f.path), alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const original = await readFile(f.path, 'utf8');
+    const options = {
+      cwd: f.cwd,
+      from: 'claude' as const,
+      out: join(alias, 'session.jsonl'),
+      force: true,
+    };
+    await assert.rejects(
+      merged ? exportSessions({ ...options, merge: true }) : exportSession(options),
+      /source session/
+    );
+    assert.equal(await readFile(f.path, 'utf8'), original);
+    assert.equal((await claudeAdapter.read(ref(f.path))).messages.length, 2);
+  });
+}
+
+test('CLI hook failures stay silent and log diagnostics while ordinary errors remain visible', async () => {
+  const f = await fixture();
+  const ordinary = await cli(f.cwd, '--quiet', '--from', 'codex');
+  assert.equal(ordinary.code, 3);
+  assert.match(ordinary.stderr, /No codex sessions/);
+  for (const args of [
+    ['--hook', '--quiet', '--from', 'codex'],
+    ['--hook', '--quiet', '--unknown'],
+    ['--hook', '--quiet', '--from', 'invalid'],
+  ]) {
+    const result = await cli(f.cwd, ...args);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+  }
+  process.env.SESSION2MD_HOOK = 'true';
+  const configured = await cli(f.cwd, '--quiet', '--from', 'codex');
+  assert.equal(configured.code, 0);
+  assert.equal(configured.stdout, '');
+  assert.equal(configured.stderr, '');
+  const log = (await lastHookLogLines()).join('\n');
+  assert.match(log, /No codex sessions/);
+  assert.match(log, /Unknown flag: --unknown/);
+  assert.match(log, /Unknown tool: invalid/);
+});
+
 test('hook exports use the internal directory, suppress fatal errors, and reject escaped paths', async () => {
   const f = await fixture();
   const result = await cli(f.cwd, '--hook', '--from', 'claude', '--json');
@@ -664,7 +712,8 @@ test('hook exports use the internal directory, suppress fatal errors, and reject
   const outside = await isolatedTemp(join(tmpdir(), 's2m-hook-outside-'));
   const rejected = await cli(f.cwd, '--hook', '--out', join(outside, 'chat.md'));
   assert.equal(rejected.code, 0);
-  assert.match(rejected.stderr, /inside the working directory/);
+  assert.equal(rejected.stderr, '');
+  assert.match((await lastHookLogLines()).join('\n'), /inside the working directory/);
 });
 
 test('doctor JSON and all completions include supported commands and safety flags', async () => {
