@@ -158,9 +158,11 @@ export async function* streamLines(filePath: string, start = 0): AsyncGenerator<
 export async function readMessages(
   filePath: string,
   parse: (obj: Record<string, unknown>) => Message | null,
-  start = 0
+  start = 0,
+  consume?: (messages: Message[]) => Promise<void>
 ): Promise<ReadResult> {
   const result: ReadResult = { messages: [], skipped: 0, unparseable: 0, offset: start };
+  let batchBytes = 0;
   for await (const { line, offset } of streamRecords(filePath, start)) {
     result.offset = offset;
     try {
@@ -169,11 +171,23 @@ export async function readMessages(
         throw new SyntaxError('Expected an event object');
       const message = parse(obj as Record<string, unknown>);
       if (message === null) result.skipped++;
-      else result.messages.push(message);
+      else {
+        result.messages.push(message);
+        batchBytes += line.length;
+      }
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       result.unparseable++;
     }
+    if (consume !== undefined && (result.messages.length >= 64 || batchBytes >= 1024 * 1024)) {
+      await consume(result.messages);
+      result.messages = [];
+      batchBytes = 0;
+    }
+  }
+  if (consume !== undefined && result.messages.length > 0) {
+    await consume(result.messages);
+    result.messages = [];
   }
   return result;
 }
@@ -286,4 +300,38 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
     await unlink(tmp).catch(() => {});
     activeTemps.delete(tmp);
   }
+}
+
+/** A bounded-memory atomic writer; abort always removes its private temp file. */
+export async function atomicWriter(path: string): Promise<{
+  write: (content: string | Buffer) => Promise<void>;
+  commit: () => Promise<void>;
+  abort: () => Promise<void>;
+}> {
+  const tmp = join(dirname(path), `.session2md-${process.pid}-${randomUUID()}.tmp`);
+  const handle = await open(tmp, 'wx', 0o600).catch((error: unknown) => mapFsError(error, path));
+  activeTemps.add(tmp);
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (!closed) {
+      closed = true;
+      await handle.close();
+    }
+  };
+  return {
+    write: async (content) => {
+      await handle.writeFile(content);
+    },
+    commit: async () => {
+      await handle.sync();
+      await close();
+      await rename(tmp, path).catch((error: unknown) => mapFsError(error, path));
+      activeTemps.delete(tmp);
+    },
+    abort: async () => {
+      await close();
+      await unlink(tmp).catch(() => {});
+      activeTemps.delete(tmp);
+    },
+  };
 }

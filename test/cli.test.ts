@@ -173,9 +173,9 @@ describe('CLI run', () => {
     assert.strictEqual(code, 3);
   });
 
-  test('planned commands report unsupported and implemented commands exit 0', async () => {
-    assert.strictEqual(await run(['node', 'cli', 'install']), 4);
-    assert.strictEqual(await run(['node', 'cli', 'install-hooks']), 4);
+  test('installed commands and diagnostics exit 0', async () => {
+    assert.strictEqual(await run(['node', 'cli', 'install', '--quiet']), 0);
+    assert.strictEqual(await run(['node', 'cli', 'install-hooks', '--quiet']), 0);
     assert.strictEqual(await run(['node', 'cli', 'doctor']), 0);
     assert.strictEqual(await run(['node', 'cli', 'cache', 'clear']), 0);
     assert.strictEqual(await run(['node', 'cli', 'completion', 'bash']), 0);

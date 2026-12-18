@@ -66,7 +66,7 @@ export const claudeAdapter: Adapter = {
     const dir = join(root, encoded);
     return listJsonlFiles(isDirectory(dir) ? dir : join(root, legacy), TOOL, false).slice(0, limit);
   },
-  read(ref, start = 0) {
-    return readMessages(ref.path, parseClaude, start);
+  read(ref, start = 0, consume) {
+    return readMessages(ref.path, parseClaude, start, consume);
   },
 };

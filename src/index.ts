@@ -1,11 +1,18 @@
 import { basename, extname, join, resolve } from 'node:path';
-import { readFile, lstat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { redactPatterns } from './core/redact.js';
 import { normalizeMessages } from './core/normalize.js';
 import { render } from './core/render.js';
 import { ADAPTERS, findAdapter, detectAll } from './adapters/registry.js';
-import { CorruptSessionError, SessionNotFoundError, UsageError } from './errors.js';
+import {
+  CorruptSessionError,
+  SessionNotFoundError,
+  UsageError,
+  UnsupportedFormatError,
+} from './errors.js';
 import {
   MARKER,
   isWithin,
@@ -14,8 +21,9 @@ import {
   mapFsError,
   validateOutput,
   writeFileAtomic,
+  atomicWriter,
 } from './io.js';
-import { SessionCache, hash, tailHash } from './cache.js';
+import { SessionCache, hash, hashFile, tailHash } from './cache.js';
 import { withFileLock } from './lock.js';
 import type {
   Adapter,
@@ -56,6 +64,11 @@ function resolveSessions(
     from === undefined || from === 'auto'
       ? detectAll()
       : [findAdapter(from)].filter((a): a is Adapter => a !== undefined);
+  for (const adapter of adapters)
+    if (adapter.supported === false)
+      throw new UnsupportedFormatError(
+        `${adapter.name} adapter not implemented yet. Use --from claude or --from codex.`
+      );
   const sessions = adapters
     .flatMap((adapter) =>
       adapter.list(cwd, latest ? 1 : undefined).map((session) => ({ adapter, session }))
@@ -133,7 +146,6 @@ async function exportRef(
     const cache = new SessionCache();
     const redact = options.redact !== false;
     let entry = options.noCache === true ? null : await cache.find(session.path, outPath);
-    let previous = '';
     if (entry !== null) {
       try {
         const offset = entry.offset;
@@ -152,64 +164,97 @@ async function exportRef(
         )
           entry = null;
         else {
-          previous = await readFile(outPath, 'utf8');
-          if (!previous.startsWith(MARKER) || hash(previous) !== entry.outHash) entry = null;
+          if ((await hashFile(outPath)) !== entry.outHash) entry = null;
         }
       } catch {
         entry = null;
       }
     }
-    const result = await adapter
-      .read(session, entry?.offset ?? 0)
-      .catch((error: unknown) => mapFsError(error, session.path));
-    const redacted = redactMessages(result.messages, redact);
-    const normalized = normalizeMessages(redacted.messages);
     const messageHash = (message: Message): string =>
       hash(
         JSON.stringify({ role: message.role, text: message.text, toolCalls: message.toolCalls })
       );
-    const messages =
-      entry?.lastMessageHash !== undefined &&
-      normalized[0] !== undefined &&
-      messageHash(normalized[0]) === entry.lastMessageHash
-        ? normalized.slice(1)
-        : normalized;
-    const messageCount = (entry?.messageCount ?? 0) + messages.length;
+    let messageCount = entry?.messageCount ?? 0;
+    let redactedCount = entry?.redactedCount ?? 0;
+    let lastMessageHash = entry?.lastMessageHash;
+    let writer: Awaited<ReturnType<typeof atomicWriter>> | undefined;
+    const digest = createHash('sha256');
+    const begin = async (): Promise<void> => {
+      if (writer !== undefined || options.dryRun === true) return;
+      writer = await atomicWriter(outPath);
+      if (entry === null) {
+        const header = `${MARKER}\n`;
+        await writer.write(header);
+        digest.update(header);
+      } else {
+        for await (const chunk of createReadStream(outPath)) {
+          const buffer = chunk as Buffer;
+          await writer.write(buffer);
+          digest.update(buffer);
+        }
+      }
+    };
+    const consume = async (batch: Message[]): Promise<void> => {
+      const redacted = redactMessages(batch, redact);
+      redactedCount += redacted.count;
+      const normalized = normalizeMessages(redacted.messages);
+      const messages =
+        normalized[0] !== undefined && messageHash(normalized[0]) === lastMessageHash
+          ? normalized.slice(1)
+          : normalized;
+      if (messages.length === 0) return;
+      messageCount += messages.length;
+      lastMessageHash = messageHash(messages[messages.length - 1]);
+      await begin();
+      const markdown = '\n' + render(messages).slice(MARKER.length + 2);
+      if (writer !== undefined) {
+        await writer.write(markdown);
+        digest.update(markdown);
+      }
+    };
+    let result;
+    let outHash = entry?.outHash;
+    try {
+      if (entry === null) await begin();
+      result = await adapter
+        .read(session, entry?.offset ?? 0, consume)
+        .catch((error: unknown) => mapFsError(error, session.path));
+      // Also support third-party adapters that return messages without using consume.
+      await consume(result.messages);
+      if (messageCount === 0 && (entry?.unparseable ?? 0) + result.unparseable > 0)
+        throw new CorruptSessionError(
+          `No readable conversation messages in ${session.path}; ${result.unparseable} unparseable lines`
+        );
+      if (writer !== undefined) {
+        await writer.commit();
+        outHash = digest.digest('hex');
+      }
+    } finally {
+      await writer?.abort();
+    }
     const skippedLines = (entry?.skipped ?? 0) + result.skipped;
     const unparseableLines = (entry?.unparseable ?? 0) + result.unparseable;
-    const redactedCount = (entry?.redactedCount ?? 0) + redacted.count;
-    if (messageCount === 0 && unparseableLines > 0)
-      throw new CorruptSessionError(
-        `No readable conversation messages in ${session.path}; ${unparseableLines} unparseable lines`
-      );
-    const markdown =
-      entry === null
-        ? render(messages)
-        : previous +
-          (messages.length === 0 ? '' : '\n' + render(messages).slice(MARKER.length + 2));
-    const warnings = gitWarnings(cwd, outPath);
+    const warnings = options.hook === true ? [] : gitWarnings(cwd, outPath);
     if (options.dryRun !== true) {
-      if (entry === null || markdown !== previous) await writeFileAtomic(outPath, markdown);
       if (options.noCache !== true) {
         try {
           const stat = await lstat(session.path);
-          const lastMessage = messages.at(-1);
           await cache.set({
             path: session.path,
             mtimeMs: stat.mtimeMs,
             size: stat.size,
             messageCount,
+            title: session.title,
             offset: result.offset,
             tailHash: await tailHash(session.path, result.offset),
             outPath,
-            outHash: hash(markdown),
+            outHash,
             redact,
             schemaVersion: adapter.schemaVersion,
             skipped: skippedLines,
             unparseable: unparseableLines,
             redactedCount,
-            lastMessageHash:
-              lastMessage === undefined ? entry?.lastMessageHash : messageHash(lastMessage),
+            lastMessageHash,
           });
         } catch {
           warnings.push('Export succeeded; session cache could not be updated.');
@@ -253,35 +298,56 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     const outPath = await validateOutput(options.out, { ...options, cwd });
     const action = async (): Promise<ExportAllResult> => {
       await validateOutput(outPath, { ...options, cwd });
-      const blocks = [MARKER, '# Session archive'];
       const exports: ExportResult[] = [];
-      for (const { adapter, session } of sessions) {
-        if (samePath(session.path, outPath))
-          throw new UsageError('Output cannot replace the source session');
-        const result = await adapter
-          .read(session)
-          .catch((error: unknown) => mapFsError(error, session.path));
-        const redacted = redactMessages(result.messages, options.redact !== false);
-        const messages = normalizeMessages(redacted.messages);
-        if (messages.length === 0 && result.unparseable > 0)
-          throw new CorruptSessionError(`No readable conversation messages in ${session.path}`);
-        blocks.push(
-          `## ${adapter.name}: ${basename(session.path).replace(/[\r\n]/g, ' ')}`,
-          render(messages).slice(MARKER.length + 2)
-        );
-        exports.push({
-          outPath,
-          messageCount: messages.length,
-          skippedLines: result.skipped,
-          unparseableLines: result.unparseable,
-          redactedCount: redacted.count,
-          cached: false,
-          tool: adapter.name,
-          session,
-          warnings: [],
-        });
+      const writer = options.dryRun === true ? undefined : await atomicWriter(outPath);
+      try {
+        await writer?.write(`${MARKER}\n\n# Session archive\n`);
+        for (const { adapter, session } of sessions) {
+          if (samePath(session.path, outPath))
+            throw new UsageError('Output cannot replace the source session');
+          await writer?.write(
+            `\n## ${adapter.name}: ${basename(session.path).replace(/[\r\n]/g, ' ')}\n`
+          );
+          let messageCount = 0;
+          let redactedCount = 0;
+          let lastMessageHash: string | undefined;
+          const consume = async (batch: Message[]): Promise<void> => {
+            const redacted = redactMessages(batch, options.redact !== false);
+            redactedCount += redacted.count;
+            const normalized = normalizeMessages(redacted.messages);
+            const fingerprint = (m: Message): string =>
+              hash(JSON.stringify({ role: m.role, text: m.text, toolCalls: m.toolCalls }));
+            const messages =
+              normalized[0] !== undefined && fingerprint(normalized[0]) === lastMessageHash
+                ? normalized.slice(1)
+                : normalized;
+            if (messages.length === 0) return;
+            messageCount += messages.length;
+            lastMessageHash = fingerprint(messages[messages.length - 1]);
+            await writer?.write('\n' + render(messages).slice(MARKER.length + 2));
+          };
+          const result = await adapter
+            .read(session, 0, consume)
+            .catch((error: unknown) => mapFsError(error, session.path));
+          await consume(result.messages);
+          if (messageCount === 0 && result.unparseable > 0)
+            throw new CorruptSessionError(`No readable conversation messages in ${session.path}`);
+          exports.push({
+            outPath,
+            messageCount,
+            skippedLines: result.skipped,
+            unparseableLines: result.unparseable,
+            redactedCount,
+            cached: false,
+            tool: adapter.name,
+            session,
+            warnings: [],
+          });
+        }
+        await writer?.commit();
+      } finally {
+        await writer?.abort();
       }
-      if (options.dryRun !== true) await writeFileAtomic(outPath, blocks.join('\n\n') + '\n');
       return { outPath, exports, warnings: gitWarnings(cwd, outPath) };
     };
     return options.dryRun === true ? action() : withFileLock(`${outPath}.session2md.lock`, action);

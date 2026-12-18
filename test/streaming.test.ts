@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile, open, appendFile, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { claudeAdapter } from '../dist/adapters/claude.js';
+import { codexAdapter } from '../dist/adapters/codex.js';
+import { exportSession, exportSessions } from '../dist/index.js';
+import { normalizeMessages } from '../dist/core/normalize.js';
+import { render } from '../dist/core/render.js';
+import type { Message, SessionRef } from '../dist/types.js';
+import { isolateTests } from './helpers.ts';
+
+isolateTests();
+async function fixture(): Promise<{ cwd: string; path: string; ref: SessionRef }> {
+  const home = process.env.CLAUDE_CONFIG_DIR ?? '';
+  const cwd = join(home, 'project');
+  await mkdir(cwd, { recursive: true });
+  const dir = join(home, 'projects', cwd.replace(/[^a-zA-Z0-9-]/g, '-'));
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, 'synthetic.jsonl');
+  await writeFile(path, '');
+  return { cwd, path, ref: { path, tool: 'claude', mtimeMs: 0, size: 0 } };
+}
+
+test('Markdown snapshot preserves prose, code whitespace, paths, and concise tool calls', async () => {
+  const messages: Message[] = [
+    {
+      role: 'user',
+      text: 'Inspect src/main.ts.\n\n```ts\nconst answer = 42;\n\n\nconsole.log(answer);\n```',
+    },
+    {
+      role: 'assistant',
+      text: "I'll inspect the file.",
+      toolCalls: [{ name: 'Read', target: 'src/main.ts' }],
+    },
+  ];
+  assert.equal(
+    render(messages),
+    (await readFile(new URL('./fixtures/conversation.md', import.meta.url), 'utf8')).replace(
+      /\r\n/g,
+      '\n'
+    )
+  );
+});
+
+test('streaming batches stay bounded, deduplicate across boundaries, and match a complete render', async () => {
+  const f = await fixture();
+  const messages: Message[] = Array.from({ length: 150 }, (_, i) => ({
+    role: 'user',
+    text: `message ${i}`,
+  }));
+  messages.splice(64, 0, messages[63]);
+  await writeFile(
+    f.path,
+    messages
+      .map((message) =>
+        JSON.stringify({ type: 'user', message: { role: 'user', content: message.text } })
+      )
+      .join('\n') + '\n'
+  );
+  let total = 0;
+  const result = await claudeAdapter.read(f.ref, 0, async (batch) => {
+    assert.ok(batch.length <= 64);
+    total += batch.length;
+  });
+  assert.equal(total, 151);
+  assert.deepEqual(result.messages, []);
+  const expected = render(normalizeMessages(messages));
+  const exported = await exportSession({ cwd: f.cwd });
+  assert.equal(exported.messageCount, 150);
+  assert.equal(await readFile(exported.outPath, 'utf8'), expected);
+  await appendFile(
+    f.path,
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'last' } }) + '\n'
+  );
+  const extended = await exportSession({ cwd: f.cwd });
+  assert.equal(extended.cached, true);
+  assert.equal(
+    await readFile(extended.outPath, 'utf8'),
+    render([...normalizeMessages(messages), { role: 'user', text: 'last' }])
+  );
+  const archive = await exportSessions({ cwd: f.cwd, merge: true, out: 'archive.md' });
+  assert.equal(archive.exports[0].messageCount, 151);
+});
+
+test('CLI exports a conversation larger than its 48 MB heap without buffering the transcript', async () => {
+  const f = await fixture();
+  const handle = await open(f.path, 'w');
+  try {
+    const text = 'Synthetic conversation text. '.repeat(2048);
+    for (let i = 0; i < 1100; i++)
+      await handle.writeFile(
+        JSON.stringify({ type: 'user', message: { role: 'user', content: `${i}: ${text}` } }) + '\n'
+      );
+  } finally {
+    await handle.close();
+  }
+  assert.ok((await lstat(f.path)).size > 48 * 1024 * 1024);
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--max-old-space-size=48',
+      fileURLToPath(new URL('../dist/cli.js', import.meta.url)),
+      '--from',
+      'claude',
+      '--quiet',
+      '--no-cache',
+    ],
+    {
+      cwd: f.cwd,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 60000,
+    }
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.ok((await lstat(join(f.cwd, 'CONVERSATION.md'))).size > 48 * 1024 * 1024);
+});
+
+test('Codex omits injected environment messages', async () => {
+  const f = await fixture();
+  await writeFile(
+    f.path,
+    JSON.stringify({
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role: 'user',
+        content: '<environment_context>\ncwd: /tmp\n</environment_context>',
+      },
+    }) + '\n'
+  );
+  assert.deepEqual((await codexAdapter.read({ ...f.ref, tool: 'codex' })).messages, []);
+});

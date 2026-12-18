@@ -26,9 +26,14 @@ export interface ReadResult {
 export interface Adapter {
   readonly name: ToolId;
   readonly schemaVersion: number;
+  readonly supported?: boolean;
   detect(): boolean;
   list(cwd: string, limit?: number): SessionRef[];
-  read(ref: SessionRef, start?: number): Promise<ReadResult>;
+  read(
+    ref: SessionRef,
+    start?: number,
+    consume?: (messages: Message[]) => Promise<void>
+  ): Promise<ReadResult>;
 }
 
 export interface ExportResult {

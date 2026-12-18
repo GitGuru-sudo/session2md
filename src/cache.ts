@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { mkdir, readFile, unlink, open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { writeFileAtomic, errorCode } from './io.js';
 import { withFileLock } from './lock.js';
@@ -48,6 +49,12 @@ export function cacheDir(): string {
 
 export function hash(text: string | Buffer): string {
   return createHash('sha256').update(text).digest('hex');
+}
+
+export async function hashFile(path: string): Promise<string> {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(path)) digest.update(chunk as Buffer);
+  return digest.digest('hex');
 }
 
 /** Hash the bytes immediately BEFORE the offset, never the newly appended tail. */

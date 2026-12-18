@@ -14,6 +14,7 @@ function geminiDir(): string {
 export const geminiAdapter: Adapter = {
   name: TOOL,
   schemaVersion,
+  supported: false,
   detect() {
     try {
       return statSync(join(geminiDir(), 'tmp')).isDirectory();

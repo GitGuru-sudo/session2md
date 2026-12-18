@@ -70,7 +70,8 @@ function parseCodex(obj: Record<string, unknown>): Message | null {
           })
           .filter((value) => value.length > 0)
           .join('\n');
-  if (text.length === 0) return null;
+  if (text.length === 0 || /^\s*<environment_context>[\s\S]*<\/environment_context>\s*$/.test(text))
+    return null;
   const ts = typeof obj.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
   return { role, text, ts: Number.isFinite(ts) ? ts : undefined };
 }
@@ -125,7 +126,7 @@ export const codexAdapter: Adapter = {
     }
     return out;
   },
-  read(ref, start = 0) {
-    return readMessages(ref.path, parseCodex, start);
+  read(ref, start = 0, consume) {
+    return readMessages(ref.path, parseCodex, start, consume);
   },
 };

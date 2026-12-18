@@ -14,6 +14,7 @@ function cursorDir(): string {
 export const cursorAdapter: Adapter = {
   name: TOOL,
   schemaVersion,
+  supported: false,
   detect() {
     try {
       return statSync(cursorDir()).isDirectory();

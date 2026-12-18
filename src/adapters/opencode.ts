@@ -18,6 +18,7 @@ function opencodeDir(): string {
 export const opencodeAdapter: Adapter = {
   name: TOOL,
   schemaVersion,
+  supported: false,
   detect() {
     try {
       return statSync(opencodeDir()).isDirectory();

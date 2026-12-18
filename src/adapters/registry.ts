@@ -18,5 +18,5 @@ export function findAdapter(name: ToolId): Adapter | undefined {
 }
 
 export function detectAll(): Adapter[] {
-  return ADAPTERS.filter((a) => a.detect());
+  return ADAPTERS.filter((a) => a.supported !== false && a.detect());
 }

@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { access } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { exportSession, exportSessions, listSessions } from './index.js';
-import { Session2mdError, UsageError, UnsupportedFormatError } from './errors.js';
+import { Session2mdError, UsageError } from './errors.js';
 import { debugEnabled, loadConfig } from './config.js';
 import { cleanupTempFiles } from './io.js';
 import { SessionCache } from './cache.js';
 import { ADAPTERS } from './adapters/registry.js';
+import { installCommands, installHooks } from './install.js';
+import { hookLogPath, lastHookLogLines, logHookError } from './hook-log.js';
+import { sessionLocations } from './locations.js';
+import { offerGitignore } from './gitignore.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = '0.1.0';
@@ -58,6 +64,8 @@ Commands:
   doctor               Inspect detected tools, config, and cache location
   cache clear          Clear the local export cache
   completion <shell>   Print bash, zsh, or fish completions
+  install              Install Claude /document and Codex /prompts:document
+  install-hooks        Auto-save using Claude Stop/SessionEnd and Codex notify
 
 Flags:
   --from <tool>        auto, claude, codex, gemini, opencode, cursor
@@ -85,8 +93,8 @@ Examples:
   session2md --all --merge --out ./archive.md
   session2md --json doctor
 
-Claude Code and Codex are supported; other adapters and automatic hook
-installation are planned. No network calls, LLM calls, or telemetry.
+Claude Code and Codex are supported; other adapters are planned.
+No network calls, LLM calls, or telemetry.
 Secret redaction is enabled by default.
 `;
 
@@ -135,7 +143,7 @@ export async function run(argv: string[]): Promise<number> {
   let config: ResolvedConfig | undefined;
   let debug =
     debugEnabled() || argv.slice(2).some((arg) => arg === '--debug' || arg === '--debug=true');
-  let hook = false;
+  let hook = argv.slice(2).some((arg) => arg === '--hook' || arg === '--hook=true');
   try {
     const parsed = parseArgs(argv.slice(2));
     hook = parsed.flags.hook === true;
@@ -154,6 +162,7 @@ export async function run(argv: string[]): Promise<number> {
     if (config.list && config.all) throw new UsageError('Choose --list or --all');
     return await dispatch(parsed.command, parsed.args, config);
   } catch (error) {
+    if (config?.hook === true || hook) await logHookError(error);
     const message =
       error instanceof Error
         ? debug
@@ -195,22 +204,51 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
           console.error(
             `${item.tool}: ${item.messageCount} messages; ${item.cached ? 'incremental cache' : 'full read'}; ${item.redactedCount} redactions`
           );
+      if (!config.json && !config.dryRun && !config.hook) {
+        const paths = results
+          .filter((item) => item.warnings.some((warning) => warning.includes('not gitignored')))
+          .map((item) => item.outPath);
+        if (config.merge && result.warnings.some((warning) => warning.includes('not gitignored')))
+          paths.push(result.outPath);
+        await offerGitignore(process.cwd(), [...new Set(paths)]);
+      }
     }
     return 0;
   }
   if (command === 'doctor') {
     if (args.length > 0) throw new UsageError('doctor does not accept positional arguments');
+    const locations = sessionLocations();
+    const tools = await Promise.all(
+      ADAPTERS.map(async (adapter) => {
+        const path = locations[adapter.name];
+        let readable = false;
+        let detected = false;
+        let error: string | undefined;
+        try {
+          detected = adapter.detect();
+          await access(path, constants.R_OK);
+          readable = true;
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+        return {
+          name: adapter.name,
+          path,
+          readable,
+          detected,
+          error,
+          schemaVersion: adapter.schemaVersion,
+          supported: adapter.supported !== false,
+        };
+      })
+    );
     const report = {
       node: process.version,
       cwd: process.cwd(),
-      tools: ADAPTERS.map((adapter) => ({
-        name: adapter.name,
-        detected: adapter.detect(),
-        schemaVersion: adapter.schemaVersion,
-        supported: adapter.name === 'claude' || adapter.name === 'codex',
-      })),
+      tools,
       config,
       cache: new SessionCache().file,
+      hookLog: { path: hookLogPath(), lines: await lastHookLogLines() },
     };
     if (config.json) console.log(JSON.stringify(report, null, 2));
     else if (!config.quiet) {
@@ -219,9 +257,11 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       );
       for (const tool of report.tools)
         console.log(
-          `${tool.name}: ${tool.detected ? 'detected' : 'not detected'}; ${tool.supported ? 'supported' : 'planned'}; schema ${tool.schemaVersion}`
+          `${tool.name}: ${tool.path}; ${tool.readable ? 'readable' : 'not readable'}; ${tool.detected ? 'detected' : 'not detected'}; ${tool.supported ? 'supported' : 'planned'}; schema ${tool.schemaVersion}`
         );
       console.log(`Config: ${JSON.stringify(config)}`);
+      console.log(`Hook log: ${report.hookLog.path}`);
+      for (const line of report.hookLog.lines) console.log(line);
     }
     return 0;
   }
@@ -240,8 +280,15 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     console.log(completion(args[0]));
     return 0;
   }
-  if (command === 'install' || command === 'install-hooks')
-    throw new UnsupportedFormatError(`${command} is planned for Phase 3; no settings were changed`);
+  if (command === 'install' || command === 'install-hooks') {
+    if (args.length > 0) throw new UsageError(`${command} does not accept positional arguments`);
+    const result = await (command === 'install' ? installCommands(config) : installHooks(config));
+    if (config.json) console.log(JSON.stringify(result, null, 2));
+    else if (!config.quiet)
+      for (const path of result.paths) console.log(`${config.dryRun ? '[dry-run] ' : ''}${path}`);
+    if (!config.quiet) for (const warning of result.warnings) console.error(`Warning: ${warning}`);
+    return 0;
+  }
   throw new UsageError(`Unknown command: ${command}`);
 }
 
@@ -272,11 +319,11 @@ function isMain(): boolean {
 if (isMain()) {
   process.once('SIGINT', () => {
     cleanupTempFiles();
-    process.exit(130);
+    process.exit(process.argv.some((arg) => arg === '--hook' || arg === '--hook=true') ? 0 : 130);
   });
   process.once('SIGTERM', () => {
     cleanupTempFiles();
-    process.exit(143);
+    process.exit(process.argv.some((arg) => arg === '--hook' || arg === '--hook=true') ? 0 : 143);
   });
   process.once('exit', cleanupTempFiles);
   void run(process.argv).then((code) => {
