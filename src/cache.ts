@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { mkdir, readFile, unlink, open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -7,6 +7,8 @@ import { setTimeout } from 'node:timers/promises';
 import { writeFileAtomic, errorCode } from './io.js';
 import { withFileLock } from './lock.js';
 import { Session2mdError } from './errors.js';
+
+const pendingWrites = new Map<string, Promise<void>>();
 
 export interface CacheEntry {
   path: string;
@@ -103,15 +105,28 @@ export class SessionCache {
   }
 
   private async locked<T>(action: () => Promise<T>): Promise<T> {
-    await mkdir(dirname(this.file), { recursive: true });
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await withFileLock(`${this.file}.lock`, action);
-      } catch (error) {
-        if (!(error instanceof Session2mdError) || error.exitCode !== 1 || attempt >= 50)
-          throw error;
-        await setTimeout(10);
+    const key = resolve(this.file);
+    const previous = pendingWrites.get(key);
+    let release!: () => void;
+    const pending = new Promise<void>((done) => {
+      release = done;
+    });
+    pendingWrites.set(key, pending);
+    await previous;
+    try {
+      await mkdir(dirname(this.file), { recursive: true });
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await withFileLock(`${this.file}.lock`, action);
+        } catch (error) {
+          if (!(error instanceof Session2mdError) || error.exitCode !== 1 || attempt >= 50)
+            throw error;
+          await setTimeout(10);
+        }
       }
+    } finally {
+      release();
+      if (pendingWrites.get(key) === pending) pendingWrites.delete(key);
     }
   }
 
