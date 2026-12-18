@@ -56,6 +56,10 @@ function loadEnv(): Record<string, unknown> {
   return out;
 }
 
+export function hookEnabledFromEnv(): boolean {
+  return parseBool(loadEnv().hook);
+}
+
 function loadJsonConfig(filePath: string): Record<string, unknown> {
   try {
     const text = readFileSync(filePath, 'utf8');

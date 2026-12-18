@@ -570,6 +570,28 @@ test('cache validates data, serializes concurrent upserts, misses stale metadata
   assert.equal((JSON.parse(response.stdout) as { cleared: boolean }).cleared, true);
 });
 
+test('concurrent cache writers preserve every entry across repeated lock creation and removal', async () => {
+  const directory = await isolatedTemp(join(tmpdir(), 's2m-cache-contention-'));
+  for (let round = 0; round < 3; round++) {
+    await Promise.all(
+      Array.from({ length: 15 }, (_, i) =>
+        new SessionCache(directory).set({
+          path: `round-${round}-writer-${i}`,
+          mtimeMs: 1,
+          size: 2,
+          messageCount: 3,
+        })
+      )
+    );
+  }
+  const entries = JSON.parse(await readFile(join(directory, 'index.json'), 'utf8')) as unknown[];
+  assert.equal(entries.length, 45);
+  for (let round = 0; round < 3; round++)
+    for (let i = 0; i < 15; i++)
+      assert.ok(await new SessionCache(directory).find(`round-${round}-writer-${i}`));
+  assert.deepEqual(await readdir(directory), ['index.json']);
+});
+
 test('no-cache skips both cache reads and writes; dry-run never updates the cache', async (t) => {
   const f = await fixture();
   const find = t.mock.method(SessionCache.prototype, 'find');
@@ -637,8 +659,11 @@ test('bad optional cache fields fall back to a complete session read', async () 
   const f = await fixture();
   await exportSession({ cwd: f.cwd });
   const file = new SessionCache().file;
+  assert.ok(file.startsWith(dirname(process.env.LOCALAPPDATA ?? '') + sep));
   const entries = JSON.parse(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
-  entries[0].offset = 'invalid';
+  const entry = entries.find((item) => item.path === f.path && item.outPath === f.out);
+  assert.ok(entry);
+  entry.offset = 'invalid';
   await writeFile(file, JSON.stringify(entries));
   const result = await exportSession({ cwd: f.cwd });
   assert.equal(result.cached, false);
@@ -702,6 +727,55 @@ test('CLI hook failures stay silent and log diagnostics while ordinary errors re
   assert.match(log, /No codex sessions/);
   assert.match(log, /Unknown flag: --unknown/);
   assert.match(log, /Unknown tool: invalid/);
+});
+
+for (const value of ['1', 'true', 'yes', 'on', 'TRUE']) {
+  test(`environment hook ${value} suppresses and logs errors before config resolves`, async () => {
+    const f = await fixture();
+    process.env.SESSION2MD_HOOK = value;
+    for (const args of [
+      ['--quiet', '--unknown'],
+      ['--quiet', '--from', 'invalid'],
+      ['--quiet', '--from'],
+    ]) {
+      assert.deepEqual(await cli(f.cwd, ...args), { code: 0, stdout: '', stderr: '' });
+    }
+    const log = (await lastHookLogLines()).join('\n');
+    assert.match(log, /Unknown flag: --unknown/);
+    assert.match(log, /Unknown tool: invalid/);
+    assert.match(log, /--from requires a value/);
+  });
+}
+
+test('early hook detection respects explicit false, repeated flags, and argument boundaries', async () => {
+  const f = await fixture();
+  process.env.SESSION2MD_HOOK = 'true';
+  for (const args of [
+    ['--hook=false', '--unknown'],
+    ['--unknown', '--hook=false'],
+    ['--hook', '--hook=false', '--from', 'invalid'],
+    ['--hook=false', '--from', 'codex'],
+  ]) {
+    const result = await cli(f.cwd, ...args);
+    assert.ok(result.code > 0);
+    assert.notEqual(result.stderr, '');
+  }
+  assert.deepEqual(await cli(f.cwd, '--hook=false', '--hook', '--unknown'), {
+    code: 0,
+    stdout: '',
+    stderr: '',
+  });
+  delete process.env.SESSION2MD_HOOK;
+  for (const args of [
+    ['--unknown', '--', '--hook'],
+    ['--out', '--hook'],
+  ]) {
+    assert.equal((await cli(f.cwd, ...args)).code, 2);
+  }
+  for (const value of ['false', '0', 'off', 'invalid']) {
+    process.env.SESSION2MD_HOOK = value;
+    assert.equal((await cli(f.cwd, '--unknown')).code, 2);
+  }
 });
 
 test('hook exports use the internal directory, suppress fatal errors, and reject escaped paths', async () => {
