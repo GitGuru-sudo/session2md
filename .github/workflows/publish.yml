@@ -1,11 +1,24 @@
 name: Publish
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published release tag to build and publish
+        required: true
+        type: string
+    secrets:
+      NPM_TOKEN:
+        required: true
   release:
     types: [published]
 
 permissions:
   contents: read
+
+concurrency:
+  group: npm-publish-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -16,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -26,8 +39,11 @@ jobs:
       - run: npm run build
       - name: Verify release version
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: node --input-type=module -e "import fs from 'node:fs'; const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); if (process.env.RELEASE_TAG !== 'v' + pkg.version) throw new Error('Release tag must match package.json version');"
+      - name: Verify CLI version
+        run: >-
+          node --input-type=module -e "import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); const version = execFileSync(process.execPath, ['dist/cli.js', '--version'], { encoding: 'utf8' }).trim(); if (version !== pkg.version) throw new Error('CLI version must match package.json version');"
       - run: npm run check
       - run: npm run lint
       - run: npm run test:coverage
