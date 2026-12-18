@@ -6,3 +6,4 @@ coverage/
 .session2md/
 npm-debug.log*
 .yarn-integrity
+/audit.md
