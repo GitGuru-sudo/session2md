@@ -6,14 +6,13 @@ export default tseslint.config(
     ignores: ["dist/", "node_modules/", "coverage/"],
   },
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.ts", "test/**/*.ts"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
         ecmaVersion: "latest",
         sourceType: "module",
-        projectService: true,
-        allowDefaultProject: true,
+        project: './tsconfig.eslint.json',
       },
       globals: {
         ...globals.node,
@@ -23,10 +22,10 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     rules: {
-      "@typescript-eslint/no-explicit-any": "warn",
-      "@typescript-eslint/strict-boolean-expressions": "warn",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/strict-boolean-expressions": "error",
       "@typescript-eslint/no-unused-vars": "error",
-      "@typescript-eslint/no-non-null-assertion": "warn",
+      "@typescript-eslint/no-non-null-assertion": "error",
       "@typescript-eslint/await-thenable": "error",
     },
   }

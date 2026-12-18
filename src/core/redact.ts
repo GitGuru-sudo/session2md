@@ -6,44 +6,65 @@ export interface RedactionPattern {
 
 export const REDACTION_PATTERNS: RedactionPattern[] = [
   {
-    name: "private-key",
+    name: 'private-key',
     re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-    replacement: "-----BEGIN REDACTED PRIVATE KEY-----\n[REDACTED]\n-----END REDACTED PRIVATE KEY-----",
+    replacement:
+      '-----BEGIN REDACTED PRIVATE KEY-----\n[REDACTED]\n-----END REDACTED PRIVATE KEY-----',
   },
   {
-    name: "jwt",
+    name: 'jwt',
     re: /\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-    replacement: "[JWT REDACTED]",
+    replacement: '[JWT REDACTED]',
   },
   {
-    name: "bearer",
+    name: 'bearer',
     re: /\bBearer\s+[A-Za-z0-9\-_.+/=]{8,}/gi,
-    replacement: "Bearer [REDACTED]",
+    replacement: 'Bearer [REDACTED]',
   },
   {
-    name: "openai-sk",
-    re: /\bsk-[A-Za-z0-9\-]{16,}\b/g,
-    replacement: "sk-[REDACTED]",
+    name: 'openai-sk',
+    re: /\bsk-[A-Za-z0-9_-]{16,}\b/g,
+    replacement: 'sk-[REDACTED]',
   },
   {
-    name: "github-ghp",
-    re: /\bghp_[A-Za-z0-9]{16,}\b/g,
-    replacement: "ghp_[REDACTED]",
+    name: 'github-ghp',
+    re: /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
+    replacement: 'ghp_[REDACTED]',
   },
   {
-    name: "aws-akia",
-    re: /\bAKIA[0-9A-Z]{16}\b/g,
-    replacement: "AKIA[REDACTED]",
+    name: 'aws-akia',
+    re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    replacement: 'AKIA[REDACTED]',
   },
   {
-    name: "env-secret",
-    re: /^[ \t]*(api[_-]?key|secret|token|password|passwd|private_key)[ \t]*[:=].*$/gmi,
-    replacement: "$1=[REDACTED]",
+    name: 'github-pat',
+    re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+    replacement: 'github_pat_[REDACTED]',
   },
   {
-    name: "env-secret-inline",
-    re: /\b(api[_-]?key|secret|token|password|passwd)\s*[:=]\s*\S+/gi,
-    replacement: "$1=[REDACTED]",
+    name: 'google-api',
+    re: /\bAIza[0-9A-Za-z_-]{35}\b/g,
+    replacement: 'AIza[REDACTED]',
+  },
+  {
+    name: 'stripe',
+    re: /\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+    replacement: 'sk_[REDACTED]',
+  },
+  {
+    name: 'slack',
+    re: /\bxox[baprs]-[A-Za-z0-9-]{16,}\b/g,
+    replacement: 'xox-[REDACTED]',
+  },
+  {
+    name: 'env-secret',
+    re: /^[ \t]*(?:export[ \t]+)?([A-Z_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY))[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"\r\n]+)[ \t]*\r?$/gim,
+    replacement: '$1=[REDACTED]',
+  },
+  {
+    name: 'env-secret-inline',
+    re: /\b([A-Z_]*(?:api[_-]?key|secret|token|password|passwd))=(?:"[^"\r\n]*"|'[^'\r\n]*'|(?!\[REDACTED\])[^\s'"\r\n]+)/gi,
+    replacement: '$1=[REDACTED]',
   },
 ];
 
@@ -52,7 +73,7 @@ export function redactPatterns(text: string): { text: string; count: number } {
   let count = 0;
   for (const { re, replacement } of REDACTION_PATTERNS) {
     const matches = out.match(re);
-    count += matches ? matches.length : 0;
+    count += matches === null ? 0 : matches.length;
     out = out.replace(re, replacement);
   }
   return { text: out, count };

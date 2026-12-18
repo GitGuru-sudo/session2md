@@ -19,20 +19,26 @@ export interface SessionRef {
 export interface ReadResult {
   messages: Message[];
   skipped: number;
+  unparseable: number;
+  offset: number;
 }
 
 export interface Adapter {
   readonly name: ToolId;
   readonly schemaVersion: number;
   detect(): boolean;
-  list(cwd: string): SessionRef[];
-  read(ref: SessionRef): Promise<ReadResult>;
+  list(cwd: string, limit?: number): SessionRef[];
+  read(ref: SessionRef, start?: number): Promise<ReadResult>;
 }
 
 export interface ExportResult {
   outPath: string;
   messageCount: number;
   skippedLines: number;
+  unparseableLines: number;
+  redactedCount: number;
+  cached: boolean;
+  warnings: string[];
   tool: ToolId;
   session: SessionRef;
 }
@@ -48,6 +54,20 @@ export interface ExportSessionOptions {
   out?: string;
   redact?: boolean;
   dryRun?: boolean;
+  all?: boolean;
+  merge?: boolean;
+  mkdir?: boolean;
+  force?: boolean;
+  noCache?: boolean;
+  /** Only the CLI may opt into paths outside cwd for an explicit --out. */
+  explicitOut?: boolean;
+  hook?: boolean;
+}
+
+export interface ExportAllResult {
+  outPath: string;
+  exports: ExportResult[];
+  warnings: string[];
 }
 
 export interface ResolvedConfig {
@@ -62,4 +82,9 @@ export interface ResolvedConfig {
   debug: boolean;
   noCache: boolean;
   noRedact: boolean;
+  merge: boolean;
+  mkdir: boolean;
+  force: boolean;
+  hook: boolean;
+  explicitOut?: boolean;
 }

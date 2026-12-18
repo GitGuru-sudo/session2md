@@ -1,19 +1,23 @@
-import type { Message } from "../types.js";
+import type { Message } from '../types.js';
 
 export function render(messages: Message[]): string {
-  const blocks: string[] = [];
+  const blocks: string[] = ['<!-- session2md -->'];
   for (const m of messages) {
-    blocks.push(`## ${m.role === "user" ? "User" : "Assistant"}`);
-    blocks.push("");
-    if (m.toolCalls && m.toolCalls.length > 0) {
+    if (m.text.length === 0 && (m.toolCalls?.length ?? 0) === 0) continue;
+    const parts = [`## ${m.role === 'user' ? 'User' : 'Assistant'}`];
+    if (m.text.length > 0) parts.push(m.text);
+    if (m.toolCalls !== undefined && m.toolCalls.length > 0) {
+      const tools: string[] = [];
       for (const tc of m.toolCalls) {
-        const target = tc.target ? ` - ${tc.target}` : "";
-        blocks.push(`[tool: ${tc.name}${target}]`);
+        const target =
+          tc.target === undefined || tc.target === ''
+            ? ''
+            : ` - ${tc.target.replace(/[\r\n]+/g, ' ')}`;
+        tools.push(`[tool: ${tc.name.replace(/[\r\n]+/g, ' ')}${target}]`);
       }
-    } else if (m.text.length > 0) {
-      blocks.push(m.text);
+      parts.push(tools.join('\n'));
     }
-    blocks.push("");
+    blocks.push(parts.join('\n\n'));
   }
-  return blocks.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  return blocks.join('\n\n') + '\n';
 }

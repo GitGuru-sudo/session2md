@@ -1,122 +1,54 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { readdirSync, statSync } from "node:fs";
-import { streamLines } from "../io.js";
-import type { Adapter, Message, ReadResult, SessionRef, ToolId } from "../types.js";
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { isDirectory, listJsonlFiles, readMessages } from '../io.js';
+import type { Adapter, Message, ToolId } from '../types.js';
 
-export const TOOL: ToolId = "claude";
+export const TOOL: ToolId = 'claude';
 export const schemaVersion = 1;
-
 function claudeDir(): string {
-  return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+  return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
 }
 
-function encodeCwd(cwd: string): string {
-  return cwd.replace(/[/\\:]/g, "-");
-}
-
-function projectsDir(cwd: string): string {
-  return join(claudeDir(), "projects", encodeCwd(cwd));
-}
-
-function dirExists(path: string): boolean {
-  try {
-    statSync(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function listJsonlFiles(dir: string): SessionRef[] {
-  const refs: SessionRef[] = [];
-  let entries: import("node:fs").Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return refs;
-  }
-  for (const entry of entries) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      refs.push(...listJsonlFiles(full));
-    } else if (entry.name.endsWith(".jsonl")) {
-      try {
-        const st = statSync(full);
-        refs.push({
-          tool: TOOL,
-          path: full,
-          mtimeMs: st.mtimeMs,
-          size: st.size,
+function parseClaude(obj: Record<string, unknown>): Message | null {
+  if (obj.isMeta === true || obj.isCompactSummary === true) return null;
+  if (obj.type !== 'user' && obj.type !== 'assistant') return null;
+  if (obj.message === null || typeof obj.message !== 'object')
+    throw new SyntaxError('Missing message');
+  const m = obj.message as Record<string, unknown>;
+  if (m.role !== obj.type) throw new SyntaxError('Invalid role');
+  if (typeof m.content !== 'string' && !Array.isArray(m.content))
+    throw new SyntaxError('Missing content');
+  let text = typeof m.content === 'string' ? m.content : '';
+  const tools: NonNullable<Message['toolCalls']> = [];
+  if (Array.isArray(m.content)) {
+    const texts: string[] = [];
+    for (const block of m.content as unknown[]) {
+      if (block === null || typeof block !== 'object') continue;
+      const b = block as Record<string, unknown>;
+      if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+      if (m.role === 'assistant' && b.type === 'tool_use') {
+        const input =
+          b.input !== null && typeof b.input === 'object'
+            ? (b.input as Record<string, unknown>)
+            : {};
+        const target = [input.file_path, input.command, input.cmd, input.path].find(
+          (v) => typeof v === 'string'
+        );
+        tools.push({
+          name: typeof b.name === 'string' ? b.name : 'tool',
+          target: typeof target === 'string' ? target : undefined,
         });
-      } catch {
-        // skip unreadable files
       }
     }
+    text = texts.join('\n');
   }
-  return refs;
-}
-
-function blockText(block: unknown): string {
-  if (!block || typeof block !== "object") return "";
-  const b = block as Record<string, unknown>;
-  if (b.type === "text" && typeof b.text === "string") return b.text;
-  return "";
-}
-
-function extractContentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map(blockText).filter(Boolean).join("\n");
-  return "";
-}
-
-function claudeTarget(input: unknown): string | undefined {
-  if (!input || typeof input !== "object") return undefined;
-  const i = input as Record<string, unknown>;
-  if (typeof i.file_path === "string") return i.file_path;
-  if (typeof i.command === "string") return i.command;
-  return undefined;
-}
-
-function parseClaudeLine(line: string): Message | null {
-  let obj: unknown;
-  try {
-    obj = JSON.parse(line);
-  } catch {
-    return null;
-  }
-  if (!obj || typeof obj !== "object") return null;
-  const o = obj as Record<string, unknown>;
-  if (o.type !== "user" && o.type !== "assistant") return null;
-  const message = o.message;
-  if (!message || typeof message !== "object") return null;
-  const m = message as Record<string, unknown>;
-  if (m.role !== o.type) return null;
-  const role = m.role as "user" | "assistant";
-  const text = extractContentText(m.content);
-  const ts = typeof o.timestamp === "string" ? Date.parse(o.timestamp) : undefined;
-  if (role === "user") {
-    return { role, text, ts: Number.isFinite(ts ?? 0) ? ts : undefined };
-  }
-  const toolCalls: Array<{ name: string; target?: string }> = [];
-  const content = m.content;
-  if (Array.isArray(content)) {
-    for (const block of content) {
-      if (!block || typeof block !== "object") continue;
-      const b = block as Record<string, unknown>;
-      if (b.type !== "tool_use") continue;
-      const input = b.input;
-      toolCalls.push({
-        name: typeof b.name === "string" ? b.name : "tool",
-        target: claudeTarget(input),
-      });
-    }
-  }
+  if (text.length === 0 && tools.length === 0) return null;
+  const ts = typeof obj.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
   return {
-    role,
+    role: obj.type,
     text,
-    ts: Number.isFinite(ts ?? 0) ? ts : undefined,
-    toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+    ts: Number.isFinite(ts) ? ts : undefined,
+    toolCalls: tools.length > 0 ? tools : undefined,
   };
 }
 
@@ -124,24 +56,17 @@ export const claudeAdapter: Adapter = {
   name: TOOL,
   schemaVersion,
   detect() {
-    return dirExists(claudeDir());
+    return isDirectory(claudeDir());
   },
-  list(cwd: string): SessionRef[] {
-    return listJsonlFiles(projectsDir(cwd)).sort(
-      (a, b) => b.mtimeMs - a.mtimeMs
-    );
+  list(cwd, limit) {
+    const root = join(claudeDir(), 'projects');
+    if (!isDirectory(root)) return [];
+    const encoded = cwd.replace(/[^a-zA-Z0-9-]/g, '-');
+    const legacy = cwd.replace(/[/\\:]/g, '-');
+    const dir = join(root, encoded);
+    return listJsonlFiles(isDirectory(dir) ? dir : join(root, legacy), TOOL, false).slice(0, limit);
   },
-  async read(ref: SessionRef): Promise<ReadResult> {
-    const messages: Message[] = [];
-    let skipped = 0;
-    for await (const line of streamLines(ref.path)) {
-      const msg = parseClaudeLine(line);
-      if (!msg) {
-        skipped += 1;
-        continue;
-      }
-      messages.push(msg);
-    }
-    return { messages, skipped };
+  read(ref, start = 0) {
+    return readMessages(ref.path, parseClaude, start);
   },
 };

@@ -1,178 +1,131 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { openSync, readSync, closeSync, readdirSync, statSync } from "node:fs";
-import { streamLines } from "../io.js";
-import type { Adapter, Message, ReadResult, SessionRef, ToolId } from "../types.js";
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { openSync, readSync, closeSync } from 'node:fs';
+import {
+  errorCode,
+  mapFsError,
+  isDirectory,
+  listJsonlFiles,
+  readMessages,
+  samePath,
+} from '../io.js';
+import type { Adapter, Message, ToolId } from '../types.js';
 
-export const TOOL: ToolId = "codex";
+export const TOOL: ToolId = 'codex';
 export const schemaVersion = 1;
-
-function codexDir(): string {
-  return process.env.COXDEX_HOME ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
-}
-
 function sessionsRoot(): string {
-  return join(codexDir(), "sessions");
+  return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 }
 
-function dirExists(path: string): boolean {
-  try {
-    statSync(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function walkJsonl(dir: string): SessionRef[] {
-  const refs: SessionRef[] = [];
-  let entries: import("node:fs").Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return refs;
-  }
-  for (const entry of entries) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      refs.push(...walkJsonl(full));
-    } else if (entry.name.endsWith(".jsonl")) {
-      try {
-        const st = statSync(full);
-        refs.push({
-          tool: TOOL,
-          path: full,
-          mtimeMs: st.mtimeMs,
-          size: st.size,
-        });
-      } catch {
-        // skip unreadable files
-      }
+function toolTarget(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    try {
+      return toolTarget(JSON.parse(value));
+    } catch {
+      return value;
     }
   }
-  return refs;
+  if (value === null || typeof value !== 'object') return undefined;
+  const input = value as Record<string, unknown>;
+  return [input.cmd, input.command, input.file_path, input.path].find(
+    (v): v is string => typeof v === 'string'
+  );
 }
 
-function blockText(block: unknown): string {
-  if (!block || typeof block !== "object") return "";
-  const b = block as Record<string, unknown>;
-  if ((b.type === "input_text" || b.type === "output_text") && typeof b.text === "string") {
-    return b.text;
+function parseCodex(obj: Record<string, unknown>): Message | null {
+  let payload = obj;
+  if (obj.type === 'response_item') {
+    if (obj.payload === null || typeof obj.payload !== 'object')
+      throw new SyntaxError('Missing payload');
+    payload = obj.payload as Record<string, unknown>;
   }
-  return "";
+  if (payload.type === 'function_call' || payload.type === 'custom_tool_call') {
+    return {
+      role: 'assistant',
+      text: '',
+      toolCalls: [
+        {
+          name: typeof payload.name === 'string' ? payload.name : 'tool',
+          target: toolTarget(payload.arguments ?? payload.input),
+        },
+      ],
+    };
+  }
+  if (obj.type !== 'response_item' || payload.type !== 'message') return null;
+  const role = payload.role;
+  if (role !== 'user' && role !== 'assistant') return null;
+  if (typeof payload.content !== 'string' && !Array.isArray(payload.content))
+    throw new SyntaxError('Missing content');
+  const text =
+    typeof payload.content === 'string'
+      ? payload.content
+      : (payload.content as unknown[])
+          .map((block) => {
+            if (block === null || typeof block !== 'object') return '';
+            const b = block as Record<string, unknown>;
+            return (b.type === 'input_text' || b.type === 'output_text') &&
+              typeof b.text === 'string'
+              ? b.text
+              : '';
+          })
+          .filter((value) => value.length > 0)
+          .join('\n');
+  if (text.length === 0) return null;
+  const ts = typeof obj.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
+  return { role, text, ts: Number.isFinite(ts) ? ts : undefined };
 }
 
-function extractContentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map(blockText).filter(Boolean).join("\n");
-  return "";
-}
-
-function parseCodexLine(line: string): Message | null {
-  let obj: unknown;
+/** Incremental chunks avoid truncating session_meta at a fixed 64 KB boundary. */
+function metadata(path: string): { title?: string; cwd?: string } {
+  let fd: number | undefined;
   try {
-    obj = JSON.parse(line);
-  } catch {
-    return null;
-  }
-  if (!obj || typeof obj !== "object") return null;
-  const o = obj as Record<string, unknown>;
-  const type = o.type;
-  if (type === "response_item") {
-    const payload = o.payload;
-    if (!payload || typeof payload !== "object") return null;
-    const p = payload as Record<string, unknown>;
-    if (p.type !== "message") return null;
-    const role = p.role;
-    if (role !== "user" && role !== "assistant") return null;
+    fd = openSync(path, 'r');
+    const parts: Buffer[] = [];
+    let total = 0;
+    while (total < 512 * 1024) {
+      const buffer = Buffer.alloc(4096);
+      const length = readSync(fd, buffer, 0, buffer.length, total);
+      if (length === 0) break;
+      const bytes = buffer.subarray(0, length);
+      const newline = bytes.indexOf(0x0a);
+      parts.push(newline === -1 ? bytes : bytes.subarray(0, newline));
+      total += length;
+      if (newline !== -1) break;
+    }
+    const obj = JSON.parse(Buffer.concat(parts).toString('utf8')) as Record<string, unknown>;
+    if (obj.type !== 'session_meta' || obj.payload === null || typeof obj.payload !== 'object')
+      return {};
+    const p = obj.payload as Record<string, unknown>;
     return {
-      role: role as "user" | "assistant",
-      text: extractContentText(p.content),
-      ts: typeof o.timestamp === "string" ? Date.parse(o.timestamp) : undefined,
+      cwd: typeof p.cwd === 'string' ? p.cwd : undefined,
+      title: typeof (p.id ?? p.session_id) === 'string' ? String(p.id ?? p.session_id) : undefined,
     };
+  } catch (error) {
+    if (errorCode(error) === 'EACCES' || errorCode(error) === 'EPERM') mapFsError(error, path);
+    return {};
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
-  if (type === "custom_tool_call") {
-    const input = o.input;
-    return {
-      role: "assistant",
-      text: "",
-      toolCalls: [{ name: typeof o.name === "string" ? o.name : "tool", target: typeof input === "string" ? input : undefined }],
-    };
-  }
-  return null;
 }
 
 export const codexAdapter: Adapter = {
   name: TOOL,
   schemaVersion,
   detect() {
-    return dirExists(sessionsRoot());
+    return isDirectory(sessionsRoot());
   },
-  list(cwd: string): SessionRef[] {
-    const all = walkJsonl(sessionsRoot());
-    const out: SessionRef[] = [];
-    for (const ref of all) {
-      try {
-        const title = codexTitleSync(ref.path);
-        if (cwd && title.cwd && !samePath(title.cwd, cwd)) continue;
-        out.push({ ...ref, title: title.title, cwd: title.cwd });
-      } catch {
-        out.push(ref);
-      }
+  list(cwd, limit) {
+    const out = [];
+    // Newest first: a single export stops as soon as a matching project is found.
+    for (const ref of listJsonlFiles(sessionsRoot(), TOOL)) {
+      const info = metadata(ref.path);
+      if (cwd.length > 0 && (info.cwd === undefined || !samePath(info.cwd, cwd))) continue;
+      out.push({ ...ref, ...info });
+      if (limit !== undefined && out.length >= limit) break;
     }
-    return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return out;
   },
-  async read(ref: SessionRef): Promise<ReadResult> {
-    const messages: Message[] = [];
-    let skipped = 0;
-    for await (const line of streamLines(ref.path)) {
-      const msg = parseCodexLine(line);
-      if (!msg) {
-        skipped += 1;
-        continue;
-      }
-      messages.push(msg);
-    }
-    return { messages, skipped };
+  read(ref, start = 0) {
+    return readMessages(ref.path, parseCodex, start);
   },
 };
-
-function codexTitleSync(filePath: string): { title?: string; cwd?: string } {
-  try {
-    const fd = openSync(filePath, "r");
-    try {
-      const buf = Buffer.alloc(64 * 1024);
-      const bytesRead = readSync(fd, buf, 0, buf.length, 0);
-      const chunk = buf.subarray(0, bytesRead).toString("utf8");
-      const line = chunk.split("\n", 1)[0];
-      let obj: unknown;
-      try {
-        obj = JSON.parse(line);
-      } catch {
-        return {};
-      }
-      if (!obj || typeof obj !== "object") return {};
-      const o = obj as Record<string, unknown>;
-      if (o.type !== "session_meta") return {};
-      const p = o.payload;
-      if (p && typeof p === "object") {
-        const pp = p as Record<string, unknown>;
-        return {
-          title: typeof pp.session_id === "string" ? pp.session_id : undefined,
-          cwd: typeof pp.cwd === "string" ? pp.cwd : undefined,
-        };
-      }
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // ignore
-  }
-  return {};
-}
-
-function samePath(a: string, b: string): boolean {
-  const na = a.replace(/[/\\]/g, "/").toLowerCase();
-  const nb = b.replace(/[/\\]/g, "/").toLowerCase();
-  return na === nb;
-}

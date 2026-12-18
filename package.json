@@ -27,8 +27,8 @@
     "build": "tsc && node -e \"require('fs').chmodSync('dist/cli.js', 0o755)\"",
     "prepublishOnly": "npm run build",
     "test": "npm run build && node --test",
-    "test:coverage": "npm run build && c8 --reporter=text --threshold=85 node --test",
-    "lint": "eslint src",
+    "test:coverage": "npm run build && c8 --reporter=text --reporter=lcov --check-coverage --lines 85 --statements 85 --functions 85 node --test",
+    "lint": "eslint src test --max-warnings=0",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "check": "tsc --noEmit"
   },

@@ -1,14 +1,14 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { statSync } from "node:fs";
-import { UnsupportedFormatError } from "../errors.js";
-import type { Adapter, ReadResult, SessionRef, ToolId } from "../types.js";
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { statSync } from 'node:fs';
+import { UnsupportedFormatError } from '../errors.js';
+import type { Adapter, ReadResult, SessionRef, ToolId } from '../types.js';
 
-export const TOOL: ToolId = "cursor";
-export const schemaVersion = 4;
+export const TOOL: ToolId = 'cursor';
+export const schemaVersion = 1;
 
 function cursorDir(): string {
-  return join(homedir(), ".cursor");
+  return join(homedir(), '.cursor');
 }
 
 export const cursorAdapter: Adapter = {
@@ -25,6 +25,6 @@ export const cursorAdapter: Adapter = {
     return [];
   },
   async read(): Promise<ReadResult> {
-    throw new UnsupportedFormatError("Cursor adapter not implemented yet");
+    throw new UnsupportedFormatError('Cursor adapter not implemented yet');
   },
 };

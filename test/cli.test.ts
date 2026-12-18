@@ -1,224 +1,220 @@
-import { describe, test } from "node:test";
-import assert from "node:assert/strict";
-import { mkdtemp, writeFile, readFile, access, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { parseArgs, run } from "../dist/cli.js";
-import { exportSession, listSessions } from "../dist/index.js";
-import { SessionNotFoundError } from "../dist/errors.js";
-import type { ToolId } from "../dist/types.js";
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFile, readFile, access, mkdir } from 'node:fs/promises';
+import { isolatedTemp as mkdtemp, isolateTests } from './helpers.ts';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs, run } from '../dist/cli.js';
+import { exportSession, listSessions } from '../dist/index.js';
+import { SessionNotFoundError } from '../dist/errors.js';
+import type { ToolId } from '../dist/types.js';
 
-describe("parseArgs", () => {
-  test("defaults to document command", () => {
+isolateTests();
+
+describe('parseArgs', () => {
+  test('defaults to document command', () => {
     const { command, flags } = parseArgs([]);
-    assert.strictEqual(command, "document");
+    assert.strictEqual(command, 'document');
     assert.deepStrictEqual(flags, {});
   });
 
-  test("parses --from value", () => {
-    const { flags } = parseArgs(["--from", "claude"]);
-    assert.strictEqual(flags.from, "claude");
+  test('parses --from value', () => {
+    const { flags } = parseArgs(['--from', 'claude']);
+    assert.strictEqual(flags.from, 'claude');
   });
 
-  test("parses --from=value", () => {
-    const { flags } = parseArgs(["--from=codex"]);
-    assert.strictEqual(flags.from, "codex");
+  test('parses --from=value', () => {
+    const { flags } = parseArgs(['--from=codex']);
+    assert.strictEqual(flags.from, 'codex');
   });
 
-  test("parses --no-* flags as false", () => {
-    const { flags } = parseArgs(["--no-redact", "--no-cache"]);
-    assert.strictEqual(flags.noRedact, false);
-    assert.strictEqual(flags.noCache, false);
+  test('parses --no-* flags as true for negative config keys', () => {
+    const { flags } = parseArgs(['--no-redact', '--no-cache']);
+    assert.strictEqual(flags.noRedact, true);
+    assert.strictEqual(flags.noCache, true);
   });
 
-  test("parses boolean flags as true", () => {
-    const { flags } = parseArgs(["--json", "--list", "--dry-run", "--debug"]);
+  test('parses boolean flags as true', () => {
+    const { flags } = parseArgs(['--json', '--list', '--dry-run', '--debug']);
     assert.strictEqual(flags.json, true);
     assert.strictEqual(flags.list, true);
     assert.strictEqual(flags.dryRun, true);
     assert.strictEqual(flags.debug, true);
   });
 
-  test("parses --out path", () => {
-    const { flags } = parseArgs(["--out", "./chat.md"]);
-    assert.strictEqual(flags.out, "./chat.md");
+  test('parses --out path', () => {
+    const { flags } = parseArgs(['--out', './chat.md']);
+    assert.strictEqual(flags.out, './chat.md');
   });
 
-  test("recognizes commands", () => {
-    assert.strictEqual(parseArgs(["doctor"]).command, "doctor");
-    assert.strictEqual(parseArgs(["install"]).command, "install");
-    assert.deepStrictEqual(parseArgs(["cache", "clear"]).args, ["clear"]);
-    assert.deepStrictEqual(parseArgs(["completion", "zsh"]).args, [
-      "zsh",
-    ]);
+  test('recognizes commands', () => {
+    assert.strictEqual(parseArgs(['doctor']).command, 'doctor');
+    assert.strictEqual(parseArgs(['install']).command, 'install');
+    assert.deepStrictEqual(parseArgs(['cache', 'clear']).args, ['clear']);
+    assert.deepStrictEqual(parseArgs(['completion', 'zsh']).args, ['zsh']);
   });
 });
 
 function enc(cwd: string): string {
-  return cwd.replace(/[/\\:]/g, "-");
+  return cwd.replace(/[/\\:]/g, '-');
 }
 
 async function claudeSessionDir(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "s2m-e2e-"));
+  const root = await mkdtemp(join(tmpdir(), 's2m-e2e-'));
   const cwd = root;
-  const projects = join(root, ".claude", "projects", enc(cwd));
+  const projects = join(root, '.claude', 'projects', enc(cwd));
   await mkdir(projects, { recursive: true });
   await writeFile(
-    join(projects, "sess.jsonl"),
+    join(projects, 'sess.jsonl'),
     [
       JSON.stringify({
-        type: "user",
-        message: { role: "user", content: "hello world" },
-        timestamp: "2026-01-01T00:00:00Z",
+        type: 'user',
+        message: { role: 'user', content: 'hello world' },
+        timestamp: '2026-01-01T00:00:00Z',
       }),
       JSON.stringify({
-        type: "assistant",
+        type: 'assistant',
         message: {
-          role: "assistant",
-          content: [{ type: "text", text: "hi there" }],
+          role: 'assistant',
+          content: [{ type: 'text', text: 'hi there' }],
         },
-        timestamp: "2026-01-01T00:00:01Z",
+        timestamp: '2026-01-01T00:00:01Z',
       }),
       JSON.stringify({
-        type: "user",
-        message: { role: "user", content: "sk-proj-1234567890abcdef is secret" },
+        type: 'user',
+        message: { role: 'user', content: 'sk-proj-1234567890abcdef is secret' },
       }),
-    ].join("\n") + "\n"
+    ].join('\n') + '\n'
   );
-  process.env.CLAUDE_CONFIG_DIR = join(root, ".claude");
+  process.env.CLAUDE_CONFIG_DIR = join(root, '.claude');
   return cwd;
 }
 
-describe("exportSession e2e", () => {
-  test("exports latest claude session to markdown", async () => {
+describe('exportSession e2e', () => {
+  test('exports latest claude session to markdown', async () => {
     const cwd = await claudeSessionDir();
-    const out = join(cwd, "CONVERSATION.md");
+    const out = join(cwd, 'CONVERSATION.md');
     const result = await exportSession({
-      from: "claude" as ToolId,
+      from: 'claude' as ToolId,
       cwd,
       out,
     });
     assert.strictEqual(result.outPath, out);
-    assert.strictEqual(result.tool, "claude");
+    assert.strictEqual(result.tool, 'claude');
     assert.ok(result.messageCount >= 2);
-    const content = await readFile(out, "utf8");
-    assert.ok(content.includes("## User\n\nhello world"));
-    assert.ok(content.includes("## Assistant\n\nhi there"));
+    const content = await readFile(out, 'utf8');
+    assert.ok(content.includes('## User\n\nhello world'));
+    assert.ok(content.includes('## Assistant\n\nhi there'));
     // redacted by default
-    assert.ok(!content.includes("sk-proj-1234567890abcdef"));
-    assert.ok(content.includes("sk-[REDACTED]"));
+    assert.ok(!content.includes('sk-proj-1234567890abcdef'));
+    assert.ok(content.includes('sk-[REDACTED]'));
   });
 
-  test("no-redact keeps secrets verbatim", async () => {
+  test('no-redact keeps secrets verbatim', async () => {
     const cwd = await claudeSessionDir();
-    const out = join(cwd, "CONVERSATION.md");
-    await exportSession({ from: "claude" as ToolId, cwd, out, redact: false });
-    const content = await readFile(out, "utf8");
-    assert.ok(content.includes("sk-proj-1234567890abcdef"));
+    const out = join(cwd, 'CONVERSATION.md');
+    await exportSession({ from: 'claude' as ToolId, cwd, out, redact: false });
+    const content = await readFile(out, 'utf8');
+    assert.ok(content.includes('sk-proj-1234567890abcdef'));
   });
 
-  test("listSessions returns sessions", async () => {
+  test('listSessions returns sessions', async () => {
     const cwd = await claudeSessionDir();
-    const sessions = await listSessions({ from: "claude" as ToolId, cwd });
+    const sessions = await listSessions({ from: 'claude' as ToolId, cwd });
     assert.strictEqual(sessions.length, 1);
-    assert.strictEqual(sessions[0].tool, "claude");
+    assert.strictEqual(sessions[0].tool, 'claude');
   });
 
-  test("listSessions throws SessionNotFoundError when none", async () => {
-    const empty = await mkdtemp(join(tmpdir(), "s2m-empty-"));
+  test('listSessions throws SessionNotFoundError when none', async () => {
+    const empty = await mkdtemp(join(tmpdir(), 's2m-empty-'));
     try {
-      await listSessions({ from: "claude" as ToolId, cwd: empty });
-      assert.fail("should have thrown");
+      await listSessions({ from: 'claude' as ToolId, cwd: empty });
+      assert.fail('should have thrown');
     } catch (err) {
       assert.ok(err instanceof SessionNotFoundError);
       assert.strictEqual(err.exitCode, 3);
     }
   });
 
-  test("dry-run does not write", async () => {
+  test('dry-run does not write', async () => {
     const cwd = await claudeSessionDir();
-    const out = join(cwd, "CONVERSATION.md");
+    const out = join(cwd, 'CONVERSATION.md');
     const result = await exportSession({
-      from: "claude" as ToolId,
+      from: 'claude' as ToolId,
       cwd,
       out,
       dryRun: true,
     });
     assert.strictEqual(result.outPath, out);
-    try {
-      await access(out);
-      assert.fail("file should not exist after dry-run");
-    } catch {
-      // expected
-    }
+    await assert.rejects(access(out), { code: 'ENOENT' });
   });
 });
 
-describe("CLI run", () => {
-  test("--version exits 0", async () => {
-    const code = await run(["node", "cli", "--version"]);
+describe('CLI run', () => {
+  test('--version exits 0', async () => {
+    const code = await run(['node', 'cli', '--version']);
     assert.strictEqual(code, 0);
   });
 
-  test("--help exits 0", async () => {
-    const code = await run(["node", "cli", "--help"]);
+  test('--help exits 0', async () => {
+    const code = await run(['node', 'cli', '--help']);
     assert.strictEqual(code, 0);
   });
 
-  test("unknown command exits 2", async () => {
-    const code = await run(["node", "cli", "frobnicate"]);
+  test('unknown command exits 2', async () => {
+    const code = await run(['node', 'cli', 'frobnicate']);
     assert.strictEqual(code, 2);
   });
 
-  test("--list with no sessions exits 3", async () => {
-    const empty = await mkdtemp(join(tmpdir(), "s2m-nolist-"));
-    process.env.CLAUDE_CONFIG_DIR = join(empty, ".claude");
-    const code = await run(["node", "cli", "--list", "--from", "claude"]);
+  test('--list with no sessions exits 3', async () => {
+    const empty = await mkdtemp(join(tmpdir(), 's2m-nolist-'));
+    process.env.CLAUDE_CONFIG_DIR = join(empty, '.claude');
+    const code = await run(['node', 'cli', '--list', '--from', 'claude']);
     assert.strictEqual(code, 3);
   });
 
-  test("stub commands exit 0", async () => {
-    assert.strictEqual(await run(["node", "cli", "install"]), 0);
-    assert.strictEqual(await run(["node", "cli", "install-hooks"]), 0);
-    assert.strictEqual(await run(["node", "cli", "doctor"]), 0);
-    assert.strictEqual(await run(["node", "cli", "cache", "clear"]), 0);
-    assert.strictEqual(await run(["node", "cli", "completion", "bash"]), 0);
-    assert.strictEqual(await run(["node", "cli", "completion", "zsh"]), 0);
-    assert.strictEqual(await run(["node", "cli", "completion", "fish"]), 0);
+  test('planned commands report unsupported and implemented commands exit 0', async () => {
+    assert.strictEqual(await run(['node', 'cli', 'install']), 4);
+    assert.strictEqual(await run(['node', 'cli', 'install-hooks']), 4);
+    assert.strictEqual(await run(['node', 'cli', 'doctor']), 0);
+    assert.strictEqual(await run(['node', 'cli', 'cache', 'clear']), 0);
+    assert.strictEqual(await run(['node', 'cli', 'completion', 'bash']), 0);
+    assert.strictEqual(await run(['node', 'cli', 'completion', 'zsh']), 0);
+    assert.strictEqual(await run(['node', 'cli', 'completion', 'fish']), 0);
   });
 
-  test("completion with bad shell exits 2", async () => {
-    assert.strictEqual(await run(["node", "cli", "completion", "powershell"]), 2);
+  test('completion with bad shell exits 2', async () => {
+    assert.strictEqual(await run(['node', 'cli', 'completion', 'powershell']), 2);
   });
 
-  test("export to unwritable location exits 1", async () => {
-    const root = await mkdtemp(join(tmpdir(), "s2m-unwritable-"));
-    const claudeRoot = join(root, ".claude");
-    const projects = join(claudeRoot, "projects", enc(root));
+  test('export to a missing parent requires --mkdir and exits 2', async () => {
+    const root = await mkdtemp(join(tmpdir(), 's2m-unwritable-'));
+    const claudeRoot = join(root, '.claude');
+    const projects = join(claudeRoot, 'projects', enc(root));
     await mkdir(projects, { recursive: true });
     await writeFile(
-      join(projects, "sess.jsonl"),
+      join(projects, 'sess.jsonl'),
       JSON.stringify({
-        type: "user",
-        message: { role: "user", content: "hi" },
-      }) + "\n"
+        type: 'user',
+        message: { role: 'user', content: 'hi' },
+      }) + '\n'
     );
     const origClaude = process.env.CLAUDE_CONFIG_DIR;
     const origCodex = process.env.CODEX_HOME;
     const origCwd = process.cwd();
     process.env.CLAUDE_CONFIG_DIR = claudeRoot;
-    process.env.CODEX_HOME = join(tmpdir(), "no-codex");
+    process.env.CODEX_HOME = join(tmpdir(), 'no-codex');
     process.chdir(root);
     try {
       const code = await run([
-        "node",
-        "cli",
-        "--from",
-        "claude",
-        "--out",
-        join(tmpdir(), "does-not-exist", "out.md"),
+        'node',
+        'cli',
+        '--from',
+        'claude',
+        '--out',
+        join(tmpdir(), 'does-not-exist', 'out.md'),
       ]);
-      assert.strictEqual(code, 1);
+      assert.strictEqual(code, 2);
     } finally {
       process.chdir(origCwd);
       if (origClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
@@ -228,7 +224,7 @@ describe("CLI run", () => {
     }
   });
 
-  test("--json prints JSON result", async () => {
+  test('--json prints JSON result', async () => {
     const origCwd = process.cwd();
     const cwd = await claudeSessionDir();
     const logs: string[] = [];
@@ -236,10 +232,10 @@ describe("CLI run", () => {
     console.log = (...args: unknown[]) => logs.push(String(args[0]));
     try {
       process.chdir(cwd);
-      const code = await run(["node", "cli", "--json", "--from", "claude"]);
+      const code = await run(['node', 'cli', '--json', '--from', 'claude']);
       assert.strictEqual(code, 0);
-      const parsed = JSON.parse(logs.join("\n"));
-      assert.strictEqual(parsed.tool, "claude");
+      const parsed = JSON.parse(logs.join('\n'));
+      assert.strictEqual(parsed.tool, 'claude');
       assert.ok(parsed.messageCount >= 2);
     } finally {
       console.log = origLog;
@@ -247,4 +243,3 @@ describe("CLI run", () => {
     }
   });
 });
-

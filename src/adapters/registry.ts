@@ -1,9 +1,9 @@
-import { claudeAdapter } from "./claude.js";
-import { codexAdapter } from "./codex.js";
-import { geminiAdapter } from "./gemini.js";
-import { opencodeAdapter } from "./opencode.js";
-import { cursorAdapter } from "./cursor.js";
-import type { Adapter, ToolId } from "../types.js";
+import { claudeAdapter } from './claude.js';
+import { codexAdapter } from './codex.js';
+import { geminiAdapter } from './gemini.js';
+import { opencodeAdapter } from './opencode.js';
+import { cursorAdapter } from './cursor.js';
+import type { Adapter, ToolId } from '../types.js';
 
 export const ADAPTERS: Adapter[] = [
   claudeAdapter,
