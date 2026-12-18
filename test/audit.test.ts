@@ -659,8 +659,11 @@ test('bad optional cache fields fall back to a complete session read', async () 
   const f = await fixture();
   await exportSession({ cwd: f.cwd });
   const file = new SessionCache().file;
+  assert.ok(file.startsWith(dirname(process.env.LOCALAPPDATA ?? '') + sep));
   const entries = JSON.parse(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
-  entries[0].offset = 'invalid';
+  const entry = entries.find((item) => item.path === f.path && item.outPath === f.out);
+  assert.ok(entry);
+  entry.offset = 'invalid';
   await writeFile(file, JSON.stringify(entries));
   const result = await exportSession({ cwd: f.cwd });
   assert.equal(result.cached, false);

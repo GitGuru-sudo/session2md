@@ -20,6 +20,8 @@ export function isolateTests(): void {
     for (const key of Object.keys(process.env))
       if (key.startsWith('SESSION2MD_') || key === 'DEBUG') delete process.env[key];
     const root = await isolatedTemp(join(tmpdir(), 'session2md-test-'));
+    process.env.HOME = root;
+    process.env.USERPROFILE = root;
     for (const key of [
       'LOCALAPPDATA',
       'XDG_CACHE_HOME',
