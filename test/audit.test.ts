@@ -570,6 +570,28 @@ test('cache validates data, serializes concurrent upserts, misses stale metadata
   assert.equal((JSON.parse(response.stdout) as { cleared: boolean }).cleared, true);
 });
 
+test('concurrent cache writers preserve every entry across repeated lock creation and removal', async () => {
+  const directory = await isolatedTemp(join(tmpdir(), 's2m-cache-contention-'));
+  for (let round = 0; round < 3; round++) {
+    await Promise.all(
+      Array.from({ length: 15 }, (_, i) =>
+        new SessionCache(directory).set({
+          path: `round-${round}-writer-${i}`,
+          mtimeMs: 1,
+          size: 2,
+          messageCount: 3,
+        })
+      )
+    );
+  }
+  const entries = JSON.parse(await readFile(join(directory, 'index.json'), 'utf8')) as unknown[];
+  assert.equal(entries.length, 45);
+  for (let round = 0; round < 3; round++)
+    for (let i = 0; i < 15; i++)
+      assert.ok(await new SessionCache(directory).find(`round-${round}-writer-${i}`));
+  assert.deepEqual(await readdir(directory), ['index.json']);
+});
+
 test('no-cache skips both cache reads and writes; dry-run never updates the cache', async (t) => {
   const f = await fixture();
   const find = t.mock.method(SessionCache.prototype, 'find');

@@ -1,14 +1,32 @@
 import { open, readFile, unlink, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, unlinkSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 import { errorCode, mapFsError, registerExitCleanup } from './io.js';
 import { Session2mdError } from './errors.js';
+
+async function createLock(path: string): Promise<Awaited<ReturnType<typeof open>>> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await open(path, 'wx', 0o600);
+    } catch (error) {
+      // Windows can deny opens while a deleted file still has outstanding handles.
+      if (
+        process.platform !== 'win32' ||
+        !['EACCES', 'EPERM'].includes(errorCode(error) ?? '') ||
+        attempt >= 5
+      )
+        throw error;
+      await setTimeout(10);
+    }
+  }
+}
 
 export async function withFileLock<T>(path: string, action: () => Promise<T>): Promise<T> {
   const token = randomUUID();
   const busy = (): Session2mdError => new Session2mdError(1, `Another export is using ${path}`);
   const acquire = async (): Promise<void> => {
-    const handle = await open(path, 'wx', 0o600);
+    const handle = await createLock(path);
     try {
       await handle.writeFile(JSON.stringify({ pid: process.pid, timestamp: Date.now(), token }));
     } catch (error) {
@@ -24,7 +42,7 @@ export async function withFileLock<T>(path: string, action: () => Promise<T>): P
     if (errorCode(error) !== 'EEXIST') mapFsError(error, path);
     // Serialize stale-lock recovery so one contender cannot delete another's new lock.
     const reapPath = `${path}.reap`;
-    const reaper = await open(reapPath, 'wx', 0o600).catch((err: unknown) => {
+    const reaper = await createLock(reapPath).catch((err: unknown) => {
       if (errorCode(err) === 'EEXIST') throw busy();
       mapFsError(err, reapPath);
     });
