@@ -1,41 +1,88 @@
 # session2md
 
-Keep the conversation that built your code.
+**Keep the conversation that built your code.**
 
-Export local **Claude Code** and **Codex** sessions into readable Markdown, with explanations, user messages, and concise tool calls. No API keys, network requests, or model calls are needed.
+Export local **Claude Code** and **Claude Haiku 5.5** sessions into readable Markdown — with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
 
-```sh
-session2md                           # Latest project conversation → CONVERSATION.md
-session2md --all                     # Every project session + a linked index
-session2md --all --merge --out day.md # One searchable Markdown archive
-```
+[![CI](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml/badge.svg)](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/session2md.svg)](https://www.npmjs.com/package/session2md)
+[![license](https://img.shields.io/npm/l/session2md.svg)](LICENSE)
+[![node](https://img.shields.io/node/v/session2md.svg)](package.json)
 
-## Get started
+> **Live site →** [**pack-web-two.vercel.app**](https://pack-web-two.vercel.app/) — an interactive walkthrough with the 3D transcript view, redaction demo, and reader notes.
 
-Requires Node.js 22.5 or newer:
+---
+
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [What it produces](#what-it-produces)
+- [Choose what to save](#choose-what-to-save)
+- [Privacy and file safety](#privacy-and-file-safety)
+- [Incremental exports](#incremental-exports)
+- [Configuration](#configuration)
+- [Slash commands and automatic saves](#slash-commands-and-automatic-saves)
+- [Programmatic API](#programmatic-api)
+- [Troubleshooting and development](#troubleshooting-and-development)
+
+---
+
+## Install
+
+Requires **Node.js 22.5 or newer**.
 
 ```sh
 npm i -g session2md
-document
 ```
 
-From this checkout:
+## Quick start
+
+Run the command from the project whose conversation you want to save. Auto-detection picks the newest matching session.
+
+```sh
+session2md                            # Latest project conversation → CONVERSATION.md
+session2md --all                      # Every project session + a linked index
+session2md --all --merge --out day.md # One searchable Markdown archive
+```
+
+Already have an export? The second run resumes from where it left off — see [Incremental exports](#incremental-exports).
+
+### From source
 
 ```sh
 npm ci
 npm run build
 node dist/cli.js --help
-node dist/cli.js --from codex
+node dist/cli.js --from Claude Haiku 5.5
 ```
 
-To make both `session2md` and its `document` alias available locally:
+Both `session2md` and its `document` alias are available locally after:
 
 ```sh
 npm link
 document
 ```
 
-Run the command from the project whose conversation you want to save. Auto detection selects the newest matching session. `--list` and `--all` include matching sessions from every supported tool.
+## What it produces
+
+Prose and tool calls appear together. Internal events, thinking blocks, and raw tool output stay out of the transcript, so the result reads like the conversation you'd want to keep:
+
+```md
+<!-- session2md -->
+
+## User
+
+Find why the build is failing.
+
+## Assistant
+
+I'll inspect the compiler settings first.
+
+[tool: Read - tsconfig.json]
+```
+
+Intentional whitespace inside message text — including code blocks — is preserved. Malformed complete records are skipped and reported on stderr; an unfinished final record is deferred until its terminating newline arrives.
 
 ## Choose what to save
 
@@ -53,52 +100,35 @@ Run the command from the project whose conversation you want to save. Auto detec
 | `session2md doctor --json` | Tool detection, resolved configuration, Node version, cache path |
 | `session2md cache clear` | Clear cached export metadata |
 
-`--all --out <file>` requires `--merge`. A missing custom directory requires `--mkdir`; the default `.session2md/` directories are created automatically. Files in an existing archive have stable, collision-resistant names.
+> **Notes**
+> - `--all --out <file>` requires `--merge`.
+> - A missing custom directory requires `--mkdir`; the default `.session2md/` directories are created automatically.
+> - Files in an existing archive have stable, collision-resistant names.
 
-Generated files begin with `<!-- session2md -->`. Re-exporting replaces a generated file. Handwritten files require `--force` before they can be replaced. To keep manual edits to an export, copy it to a separate file first.
-
-## Readable output
-
-Prose and tool calls appear together, while internal events, thinking blocks, and tool output stay out of the transcript:
-
-```md
-<!-- session2md -->
-
-## User
-
-Find why the build is failing.
-
-## Assistant
-
-I'll inspect the compiler settings first.
-
-[tool: Read - tsconfig.json]
-```
-
-Intentional whitespace inside message text, including code blocks, is preserved. Malformed complete records are skipped and reported on stderr; an unfinished final record is deferred until its terminating newline arrives.
+Generated files begin with `<!-- session2md -->`. Re-exporting replaces a generated file. Handwritten files require `--force` before they can be replaced — copy manual edits to a separate file first.
 
 ## Privacy and file safety
 
-Secret redaction is on by default, including tool commands. It covers private keys, bearer tokens, JWTs, common provider credentials, and environment-style secret assignments. Pattern matching cannot identify every possible secret; review a transcript before sharing it. `--no-redact` preserves the original values.
+**Secret redaction is on by default**, including inside tool commands. It covers private keys, bearer tokens, JWTs, common provider credentials, and environment-style secret assignments. Pattern matching cannot catch every possible secret — review a transcript before sharing it. `--no-redact` preserves original values.
 
 Exports use exclusive temporary files, file sync, atomic replacement, and private `0600` permissions where the OS supports POSIX modes. Existing symlink outputs and non-regular files are rejected. Session discovery skips symlinks and Claude subagent directories.
 
 An explicit CLI `--out` can use absolute paths, `..`, or `~`. Output paths from configuration, environment variables, and the programmatic API stay inside the working directory after resolving existing parent symlinks. Hook output stays inside the project in every case. `--mkdir` permits missing parents; `--force` permits replacing unmarked files. Neither flag bypasses path or file-type checks.
 
-The CLI warns when an export inside a Git repository is not ignored. In an interactive terminal it offers to append export paths to `.gitignore`; the default answer is no. JSON, quiet, dry-run and hook modes never prompt. You can also add private exports yourself:
+The CLI warns when an export inside a Git repository is not ignored. In an interactive terminal it offers to append export paths to `.gitignore` (default: no). JSON, quiet, dry-run, and hook modes never prompt. You can also add private exports yourself:
 
 ```gitignore
 CONVERSATION.md
 .session2md/
 ```
 
-The cache contains paths, counters, offsets, and hashes; it does not store conversation text. `--quiet` suppresses informational output and warnings. Errors remain visible, and `--json` keeps diagnostics on stderr.
+The cache contains paths, counters, offsets, and hashes — never conversation text. `--quiet` suppresses informational output and warnings. Errors remain visible, and `--json` keeps diagnostics on stderr.
 
 ## Incremental exports
 
 After the first export, subsequent runs resume at the last complete JSONL byte offset. A hash of the preceding 4 KB verifies the session boundary, and a hash of the Markdown verifies the output. Truncation, changed boundary bytes, missing or edited output, adapter schema changes, and changed redaction settings trigger a full rebuild.
 
-Unchanged output is not rewritten. Newly appended records preserve adjacent-message deduplication across the cache boundary. Cache updates and exports are locked; a dead process's lock can be reclaimed. Live owners are never displaced merely because their lock is old. `SIGINT` and `SIGTERM` remove owned locks and temporary files.
+Unchanged output is not rewritten. Newly appended records preserve adjacent-message deduplication across the cache boundary. Cache updates and exports are locked; a dead process's lock can be reclaimed, while live owners are never displaced merely because their lock is old. `SIGINT` and `SIGTERM` remove owned locks and temporary files.
 
 `--no-cache` bypasses cache reads and writes. `cache clear` removes cache metadata without deleting exports. Cache failures leave a successful export intact and produce a warning.
 
@@ -106,7 +136,7 @@ Session input and Markdown output are streamed in bounded batches, including mer
 
 ## Configuration
 
-Precedence: CLI flags → `SESSION2MD_*` environment → project `.session2mdrc.json` → `~/.config/session2md/config.json` → defaults.
+Precedence: **CLI flags → `SESSION2MD_*` environment → project `.session2mdrc.json` → `~/.config/session2md/config.json` → defaults.**
 
 ```json
 {
@@ -117,12 +147,12 @@ Precedence: CLI flags → `SESSION2MD_*` environment → project `.session2mdrc.
 }
 ```
 
-All flags also have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_DRY_RUN`, `SESSION2MD_NO_CACHE`, and `SESSION2MD_NO_REDACT`. Boolean environment values accept `1`, `true`, `yes`, or `on`. Both `SESSION2MD_NO_CACHE` and `SESSION2MD_NOCACHE` work. `DEBUG=session2md` or `--debug` enables stack traces.
+All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_DRY_RUN`, `SESSION2MD_NO_CACHE`, and `SESSION2MD_NO_REDACT`. Boolean environment values accept `1`, `true`, `yes`, or `on`. Both `SESSION2MD_NO_CACHE` and `SESSION2MD_NOCACHE` work. `DEBUG=session2md` or `--debug` enables stack traces.
 
 | Tool | Status | Location override |
 | --- | --- | --- |
 | Claude Code | Supported | `CLAUDE_CONFIG_DIR` (default `~/.claude`) |
-| Codex | Supported | `CODEX_HOME` (default `~/.codex`) |
+| Claude Haiku 5.5 | Supported | `Claude Haiku 5.5` (default `~/.Claude Haiku 5.5`) |
 | Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
 | Cursor | Planned | — |
@@ -136,22 +166,22 @@ session2md install-hooks --dry-run
 session2md install-hooks
 ```
 
-Use `--from claude` or `--from codex` to install for one tool. `install` writes Claude's `commands/document.md` and Codex's `prompts/document.md` under their configured homes. Invoke `/document` in Claude or `/prompts:document` in Codex after restarting the host. Codex custom prompts are deprecated in the current docs but remain the requested integration for this package. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work when model usage is exhausted.
+Use `--from claude` or `--from Claude Haiku 5.5` to install for one tool. `install` writes Claude's `commands/document.md` and Claude Haiku 5.5's `prompts/document.md` under their configured homes. Invoke `/document` in Claude or `/prompts:document` in Claude Haiku 5.5 after restarting the host. Claude Haiku 5.5 custom prompts are deprecated in the current docs but remain the requested integration for this package. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work when model usage is exhausted.
 
-`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets the top-level Codex `notify` string array in `config.toml`. Claude uses the current documented exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing Claude handlers and other settings are preserved. An existing Codex notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment, preserving other keys and tables; it refuses ambiguous or unsupported notify syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal slash commands require `--force` to replace.
+`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets the top-level Claude Haiku 5.5 `notify` string array in `config.toml`. Claude uses the current documented exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing Claude handlers and other settings are preserved. An existing Claude Haiku 5.5 notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment, preserving other keys and tables; it refuses ambiguous or unsupported notify syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal slash commands require `--force` to replace.
 
 Hooks consume the event's working directory and save `.session2md/last.md` with caching enabled. They emit no output, always return 0, and log failures in the OS cache directory's `session2md/hook.log`. The log redacts secrets, caps each line, and rotates at 64 KB into one `hook.log.1` backup. Run `doctor` to inspect paths, readability, resolved settings, adapter versions, and the last ten hook log lines. Hook latency depends on session and disk size; startup and small incremental exports target 300 ms.
 
 To remove integration, delete the generated command files and remove only session2md's handlers/notify command from host settings. Review the `.session2md.bak` files if you need the original values.
 
-Formats verified against the [Claude command documentation](https://code.claude.com/docs/en/slash-commands), [Claude hooks reference](https://code.claude.com/docs/en/hooks), [Codex custom prompts](https://developers.openai.com/codex/custom-prompts/), and [Codex notifications](https://developers.openai.com/codex/config-advanced/#notifications). The installer itself makes no network requests.
+Formats verified against the [Claude command documentation](https://code.claude.com/docs/en/slash-commands), [Claude hooks reference](https://code.claude.com/docs/en/hooks), [Claude Haiku 5.5 custom prompts](https://developers.Claude Haiku 5.5.com/Claude Haiku 5.5/custom-prompts/), and [Claude Haiku 5.5 notifications](https://developers.Claude Haiku 5.5.com/Claude Haiku 5.5/config-advanced/#notifications). The installer itself makes no network requests.
 
 ## Programmatic API
 
 ```ts
 import { exportSession, exportSessions, listSessions } from 'session2md';
 
-const latest = await exportSession({ cwd: process.cwd(), from: 'codex' });
+const latest = await exportSession({ cwd: process.cwd(), from: 'Claude Haiku 5.5' });
 console.log(latest.outPath, latest.messageCount, latest.redactedCount);
 
 const archive = await exportSessions({ cwd: process.cwd() });
@@ -162,11 +192,24 @@ Results separate valid ignored records (`skippedLines`), malformed records (`unp
 
 ## Troubleshooting and development
 
-Use `session2md doctor`, then `session2md --list --from claude` or `--from codex` to check discovery. Output directories must exist unless `--mkdir` is set. No matching session returns exit code 3; bad usage returns 2; corrupt/unsupported formats return 4; permission errors return 5. Other failures return 1.
+Use `session2md doctor`, then `session2md --list --from claude` or `--from Claude Haiku 5.5` to check discovery. Output directories must exist unless `--mkdir` is set.
 
-Completions are available through `session2md completion bash`, `zsh`, or `fish`. Source the generated script with your shell's normal completion setup.
+**Exit codes**
 
-Development tests use Node's built-in TypeScript support (Node 22.18+ or 24+):
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Other failure |
+| `2` | Bad usage |
+| `3` | No matching session |
+| `4` | Corrupt / unsupported format |
+| `5` | Permission error |
+
+Shell completions: `session2md completion bash`, `zsh`, or `fish`. Source the generated script with your shell's normal completion setup.
+
+### Local development
+
+Tests use Node's built-in TypeScript support (Node 22.18+ or 24+):
 
 ```sh
 npm run check
@@ -178,8 +221,14 @@ npm pack --dry-run
 
 Tests use temporary session/cache directories, restore environment variables, and include deterministic corrupt-record fuzzing. Coverage enforces an 85% minimum for statements, functions, and lines. CI runs Node 22 and 24 on Windows, macOS, and Linux.
 
+### Releasing
+
 Release Please maintains one version and changelog PR from conventional commits. Merge any number of regular PRs into `main` to accumulate changes; these merges do not publish to npm. When ready, review and merge the release PR. Release Please creates the version tag and GitHub release, then calls the publish workflow directly using its release outputs. This works with the default GitHub token and does not require a separate GitHub PAT.
 
 Configure the repository's `NPM_TOKEN` Actions secret with a publish token scoped to `session2md`. The publish workflow builds the release tag, verifies that the tag and CLI version match `package.json`, reruns validation, and publishes with npm provenance. It also supports GitHub releases published manually. Publishing is serialized per release tag. No registry publish happens during local development or when an ordinary PR is merged.
+
+---
+
+**[Live site](https://pack-web-two.vercel.app/)** · **[npm](https://www.npmjs.com/package/session2md)** · **[Issues](https://github.com/GitGuru-sudo/session2md/issues)** · **[Changelog](https://github.com/GitGuru-sudo/session2md/blob/main/CHANGELOG.md)**
 
 MIT licensed. See [LICENSE](LICENSE).
