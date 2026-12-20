@@ -2,7 +2,7 @@
 
 **Keep the conversation that built your code.**
 
-Export local **Claude Code** and **Claude Haiku 5.5** sessions into readable Markdown — with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
+Export local **Claude Code** and **Codex** sessions into readable Markdown — with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
 
 [![CI](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml/badge.svg)](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/session2md.svg)](https://www.npmjs.com/package/session2md)
@@ -54,7 +54,7 @@ Already have an export? The second run resumes from where it left off — see [I
 npm ci
 npm run build
 node dist/cli.js --help
-node dist/cli.js --from Claude Haiku 5.5
+node dist/cli.js --from codex
 ```
 
 Both `session2md` and its `document` alias are available locally after:
@@ -90,6 +90,7 @@ Intentional whitespace inside message text — including code blocks — is pres
 | --- | --- |
 | `document` | Latest project session in `CONVERSATION.md` |
 | `session2md --from claude` | Latest Claude Code session |
+| `session2md --from codex` | Latest Codex session |
 | `session2md --list --json` | Project sessions as JSON |
 | `session2md --out notes/chat.md --mkdir` | Create missing parents and export |
 | `session2md --all` | Individual exports and `index.md` in `.session2md/exports/` |
@@ -152,7 +153,7 @@ All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_D
 | Tool | Status | Location override |
 | --- | --- | --- |
 | Claude Code | Supported | `CLAUDE_CONFIG_DIR` (default `~/.claude`) |
-| Claude Haiku 5.5 | Supported | `Claude Haiku 5.5` (default `~/.Claude Haiku 5.5`) |
+| Codex | Supported | `CODEX_HOME` (default `~/.codex`) |
 | Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
 | Cursor | Planned | — |
@@ -166,22 +167,22 @@ session2md install-hooks --dry-run
 session2md install-hooks
 ```
 
-Use `--from claude` or `--from Claude Haiku 5.5` to install for one tool. `install` writes Claude's `commands/document.md` and Claude Haiku 5.5's `prompts/document.md` under their configured homes. Invoke `/document` in Claude or `/prompts:document` in Claude Haiku 5.5 after restarting the host. Claude Haiku 5.5 custom prompts are deprecated in the current docs but remain the requested integration for this package. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work when model usage is exhausted.
+Use `--from claude` or `--from codex` to install for one tool. `install` writes Claude's `commands/document.md` and Codex's `prompts/document.md` under their configured homes. Invoke `/document` in Claude or `/prompts:document` in Codex after restarting the host. Codex custom prompts are deprecated in the current docs but remain the requested integration for this package. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work when model usage is exhausted.
 
-`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets the top-level Claude Haiku 5.5 `notify` string array in `config.toml`. Claude uses the current documented exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing Claude handlers and other settings are preserved. An existing Claude Haiku 5.5 notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment, preserving other keys and tables; it refuses ambiguous or unsupported notify syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal slash commands require `--force` to replace.
+`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets the top-level Codex `notify` string array in `config.toml`. Claude uses the current documented exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing Claude handlers and other settings are preserved. An existing Codex notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment, preserving other keys and tables; it refuses ambiguous or unsupported notify syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal slash commands require `--force` to replace.
 
 Hooks consume the event's working directory and save `.session2md/last.md` with caching enabled. They emit no output, always return 0, and log failures in the OS cache directory's `session2md/hook.log`. The log redacts secrets, caps each line, and rotates at 64 KB into one `hook.log.1` backup. Run `doctor` to inspect paths, readability, resolved settings, adapter versions, and the last ten hook log lines. Hook latency depends on session and disk size; startup and small incremental exports target 300 ms.
 
 To remove integration, delete the generated command files and remove only session2md's handlers/notify command from host settings. Review the `.session2md.bak` files if you need the original values.
 
-Formats verified against the [Claude command documentation](https://code.claude.com/docs/en/slash-commands), [Claude hooks reference](https://code.claude.com/docs/en/hooks), [Claude Haiku 5.5 custom prompts](https://developers.Claude Haiku 5.5.com/Claude Haiku 5.5/custom-prompts/), and [Claude Haiku 5.5 notifications](https://developers.Claude Haiku 5.5.com/Claude Haiku 5.5/config-advanced/#notifications). The installer itself makes no network requests.
+Formats verified against the [Claude command documentation](https://code.claude.com/docs/en/slash-commands), [Claude hooks reference](https://code.claude.com/docs/en/hooks), [Codex custom prompts](https://developers.openai.com/codex/custom-prompts/), and [Codex notifications](https://developers.openai.com/codex/config-advanced/#notifications). The installer itself makes no network requests.
 
 ## Programmatic API
 
 ```ts
 import { exportSession, exportSessions, listSessions } from 'session2md';
 
-const latest = await exportSession({ cwd: process.cwd(), from: 'Claude Haiku 5.5' });
+const latest = await exportSession({ cwd: process.cwd(), from: 'codex' });
 console.log(latest.outPath, latest.messageCount, latest.redactedCount);
 
 const archive = await exportSessions({ cwd: process.cwd() });
@@ -192,7 +193,7 @@ Results separate valid ignored records (`skippedLines`), malformed records (`unp
 
 ## Troubleshooting and development
 
-Use `session2md doctor`, then `session2md --list --from claude` or `--from Claude Haiku 5.5` to check discovery. Output directories must exist unless `--mkdir` is set.
+Use `session2md doctor`, then `session2md --list --from claude` or `--from codex` to check discovery. Output directories must exist unless `--mkdir` is set.
 
 **Exit codes**
 
