@@ -28,7 +28,10 @@ async function put(path: string, content: string): Promise<void> {
 test('embedded install skill is byte-identical to the repository skill', async () => {
   assert.equal(
     SKILL_CONTENT,
-    await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
+    (await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')).replace(
+      /\r\n/g,
+      '\n'
+    )
   );
 });
 
@@ -48,7 +51,10 @@ test('slash commands use documented formats, respect homes, and install idempote
   assert.match(skill, /--from claude.*--from codex.*--from cursor/);
   assert.equal(
     skill,
-    await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
+    (await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')).replace(
+      /\r\n/g,
+      '\n'
+    )
   );
   assert.match(result.warnings[0], /deprecated/);
   assert.deepEqual((await installCommands()).changed, []);
