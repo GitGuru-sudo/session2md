@@ -171,6 +171,9 @@ test('watch incrementally updates the newest session, skips unchanged files, swi
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
+  const childClosed = new Promise<void>((resolveClose) =>
+    child.once('close', () => resolveClose())
+  );
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
@@ -211,7 +214,7 @@ test('watch incrementally updates the newest session, skips unchanged files, swi
     await waitFor(async () => (await readFile(outputPath, 'utf8')).includes('Newer session'));
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM');
-    await new Promise<void>((resolveExit) => child.once('exit', () => resolveExit()));
+    await childClosed;
   }
   if (process.platform !== 'win32')
     await assert.rejects(lstat(join(f.cwd, 'watch.md.session2md.lock')), { code: 'ENOENT' });
