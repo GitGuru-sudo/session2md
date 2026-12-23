@@ -1,6 +1,6 @@
 {
   "name": "session2md",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Export, list, and search local AI coding sessions as Markdown.",
   "author": {
     "name": "GitGuru-sudo"
