@@ -108,6 +108,8 @@ Intentional whitespace inside message text — including code blocks — is pres
 
 Generated files begin with `<!-- session2md -->`. Re-exporting replaces a generated file. Handwritten files require `--force` before they can be replaced — copy manual edits to a separate file first.
 
+Each export includes YAML frontmatter with session metadata. Merged archives use one archive-level frontmatter block, followed by the session sections.
+
 ## Privacy and file safety
 
 **Secret redaction is on by default**, including inside tool commands. It covers private keys, bearer tokens, JWTs, common provider credentials, and environment-style secret assignments. Pattern matching cannot catch every possible secret — review a transcript before sharing it. `--no-redact` preserves original values.

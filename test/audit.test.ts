@@ -277,7 +277,28 @@ test('auto detection lists both tools once and exports the newest project sessio
   assert.equal(result.tool, 'codex');
   assert.equal(claude.mock.callCount(), 2);
   assert.equal(codex.mock.callCount(), 2);
-  assert.deepEqual(Object.values(adapterSchemaVersions()), [1, 1, 1, 1, 1]);
+  assert.deepEqual(Object.values(adapterSchemaVersions()), [2, 2, 2, 2, 2]);
+});
+
+test('single exports begin with the marker and include YAML session metadata', async () => {
+  const startedAt = '2025-02-03T04:05:06.000Z';
+  const f = await fixture(
+    JSON.stringify({
+      type: 'user',
+      timestamp: startedAt,
+      message: { role: 'user', content: 'hello' },
+    }) + '\n'
+  );
+  await exportSession({ cwd: f.cwd });
+  const markdown = await readFile(f.out, 'utf8');
+  assert.ok(markdown.startsWith(`${MARKER}\n---\n`));
+  assert.match(markdown, /tool: "claude"/);
+  assert.match(markdown, new RegExp(`date: "${startedAt}"`));
+  assert.ok(markdown.includes(`cwd: ${JSON.stringify(f.cwd)}`));
+  assert.match(markdown, /messages: 1\s*\n/);
+  assert.match(markdown, /redacted: true/);
+  assert.doesNotMatch(markdown, /branch:/);
+  assert.ok(markdown.endsWith('## User\n\nhello\n'));
 });
 
 test('default export uses CONVERSATION.md and separately counts redactions and malformed lines', async () => {
@@ -460,6 +481,8 @@ test('all sessions produce stable filenames and a linked manifest; merge creates
   assert.ok(text.includes('another session'));
   assert.ok(text.includes('hello'));
   assert.equal((text.match(/<!-- session2md -->/g) ?? []).length, 1);
+  assert.match(text, /tool: "archive"/);
+  assert.match(text, /messages: 3\s*\n/);
   const response = await cli(f.cwd, '--all', '--json');
   assert.equal(response.code, 0);
   assert.equal((JSON.parse(response.stdout) as { exports: unknown[] }).exports.length, 2);

@@ -5,7 +5,7 @@ import { UnsupportedFormatError } from '../errors.js';
 import type { Adapter, ReadResult, SessionRef, ToolId } from '../types.js';
 
 export const TOOL: ToolId = 'gemini';
-export const schemaVersion = 1;
+export const schemaVersion = 2;
 
 function geminiDir(): string {
   return process.env.GEMINI_CLI_HOME ?? join(homedir(), '.gemini');
