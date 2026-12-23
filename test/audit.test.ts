@@ -280,7 +280,7 @@ test('auto detection lists both tools once and exports the newest project sessio
   assert.equal(result.tool, 'codex');
   assert.equal(claude.mock.callCount(), 2);
   assert.equal(codex.mock.callCount(), 2);
-  assert.deepEqual(Object.values(adapterSchemaVersions()), [3, 3, 3, 3, 3]);
+  assert.deepEqual(Object.values(adapterSchemaVersions()), [3, 3, 3, 3, 4]);
 });
 
 test('single exports begin with YAML frontmatter and include session metadata', async () => {
@@ -899,11 +899,11 @@ test('doctor JSON and all completions include supported commands and safety flag
       .filter((tool) => tool.supported)
       .map((tool) => tool.name)
       .sort(),
-    ['claude', 'codex']
+    ['claude', 'codex', 'cursor']
   );
   const help = await cli(f.cwd, '--help');
-  assert.match(help.stdout, /auto, claude, codex/);
-  assert.doesNotMatch(help.stdout, /gemini|opencode|cursor/i);
+  assert.match(help.stdout, /auto, claude, codex, cursor/);
+  assert.doesNotMatch(help.stdout, /gemini|opencode/i);
   assert.equal((await cli(f.cwd, 'doctor', '--quiet')).stdout, '');
   for (const shell of ['bash', 'zsh', 'fish']) {
     const result = await cli(f.cwd, 'completion', shell);
@@ -912,8 +912,8 @@ test('doctor JSON and all completions include supported commands and safety flag
     assert.match(result.stdout, /merge/);
     assert.match(result.stdout, /force/);
     assert.match(result.stdout, /mkdir/);
-    assert.match(result.stdout, /auto claude codex/);
-    assert.doesNotMatch(result.stdout, /gemini|opencode|cursor/i);
+    assert.match(result.stdout, /auto claude codex cursor/);
+    assert.doesNotMatch(result.stdout, /gemini|opencode/i);
   }
 });
 

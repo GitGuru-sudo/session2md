@@ -1,0 +1,5 @@
+{"role":"user","message":{"content":"Inspect the verified cursor transcript fixture."}}
+{"role":"assistant","message":{"content":"I will inspect the fixture."}}
+{"type":"status","status":"completed"}
+{"role":"user","message":{"content":"Check the follow-up turn."}}
+{"type":"status","status":"error","error":{"message":"synthetic fixture error"}}

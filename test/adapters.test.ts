@@ -1,8 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { isolatedTemp as mkdtemp, isolateTests } from './helpers.ts';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claudeAdapter } from '../dist/adapters/claude.js';
 import { codexAdapter } from '../dist/adapters/codex.js';
@@ -222,9 +222,37 @@ test('claude tool_use without target yields undefined target', async () => {
   assert.deepStrictEqual(result.messages[0].toolCalls, [{ name: 'X', target: undefined }]);
 });
 
-describe('stub adapters', () => {
-  test('gemini/opencode/cursor read throws UnsupportedFormatError', async () => {
-    for (const adapter of [geminiAdapter, opencodeAdapter, cursorAdapter]) {
+test('Cursor adapter reads verified local agent-transcript JSONL fixtures', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 's2m-cursor-project-'));
+  const projectDir = join(
+    homedir(),
+    '.cursor',
+    'projects',
+    cwd.replace(/[^a-zA-Z0-9-]/g, '-'),
+    'agent-transcripts',
+    'fixture-session'
+  );
+  await mkdir(projectDir, { recursive: true });
+  const path = join(projectDir, 'fixture-session.jsonl');
+  await writeFile(path, await readFile(new URL('./fixtures/cursor/session.jsonl', import.meta.url)));
+  const [session] = cursorAdapter.list(cwd);
+  assert.ok(session !== undefined);
+  assert.equal(session.tool, 'cursor');
+  assert.equal(session.path, path);
+  const result = await cursorAdapter.read(session);
+  assert.deepEqual(result.messages.map(({ role, text }) => ({ role, text })), [
+    { role: 'user', text: 'Inspect the verified cursor transcript fixture.' },
+    { role: 'assistant', text: 'I will inspect the fixture.' },
+    { role: 'user', text: 'Check the follow-up turn.' },
+  ]);
+  assert.equal(result.skipped, 2);
+  assert.equal(result.unparseable, 0);
+});
+
+describe('planned adapters', () => {
+  test('gemini and opencode remain unsupported without verified sessions', async () => {
+    for (const adapter of [geminiAdapter, opencodeAdapter]) {
+      assert.equal(adapter.supported, false);
       try {
         await adapter.read({ tool: adapter.name, path: 'x', mtimeMs: 0, size: 0 });
         assert.fail('should have thrown');
@@ -232,12 +260,7 @@ describe('stub adapters', () => {
         assert.ok(err instanceof UnsupportedFormatError);
         assert.strictEqual(err.exitCode, 4);
       }
-    }
-  });
-
-  test('stub adapters list returns empty', () => {
-    for (const adapter of [geminiAdapter, opencodeAdapter, cursorAdapter]) {
-      assert.deepStrictEqual(adapter.list('.'), []);
+      assert.deepEqual(adapter.list('.'), []);
     }
   });
 });

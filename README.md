@@ -185,7 +185,7 @@ All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_D
 | Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) |
 | Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
-| Cursor | Planned | — |
+| Cursor | Supported | `~/.cursor/projects/<project>/agent-transcripts/` |
 
 ## Slash commands and automatic saves
 
