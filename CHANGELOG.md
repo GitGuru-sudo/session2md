@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/GitGuru-sudo/session2md/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* add filters and output options ([9f70a17](https://github.com/GitGuru-sudo/session2md/commit/9f70a1785eec099be5a4d5b2d5529c0f46ac2f8f))
+* add table of contents to exports ([91df847](https://github.com/GitGuru-sudo/session2md/commit/91df847867115dfe9cf6097068d8dc3fbe3210dc))
+* prepare session2md v0.3.0 ([7cae6e9](https://github.com/GitGuru-sudo/session2md/commit/7cae6e958d04228437e062c92dd850855c0a93fe))
+* support Cursor agent transcripts ([689f408](https://github.com/GitGuru-sudo/session2md/commit/689f4082789ceea1754a12ef5d465708858f744c))
+* sync Claude plugin release version ([5e300fe](https://github.com/GitGuru-sudo/session2md/commit/5e300fe691385813707f0d8eca2a652c5345c1a4))
+* watch the latest session ([5dc97d2](https://github.com/GitGuru-sudo/session2md/commit/5dc97d23cc72f4dccb63d8bf2c54aa37ac3ccd93))
+
+
+### Bug Fixes
+
+* await watch process shutdown in test ([dfa7939](https://github.com/GitGuru-sudo/session2md/commit/dfa7939ae8ba5ae2c587c1ded5c7aabaafab503f))
+* normalize embedded skill line endings ([3fc351e](https://github.com/GitGuru-sudo/session2md/commit/3fc351efaf009b4bfe957259274e53f584324ae9))
+* put frontmatter before generated marker ([2a33526](https://github.com/GitGuru-sudo/session2md/commit/2a33526584f6bc9f5a492eebb9168a5c2fb2c95e))
+* satisfy CI formatting checks ([3cdf426](https://github.com/GitGuru-sudo/session2md/commit/3cdf4268685abbe2c5ac5f3b212e32e6ffa303f7))
+
 ## [0.2.0](https://github.com/GitGuru-sudo/session2md/compare/v0.1.1...v0.2.0) (2026-12-23)
 
 
