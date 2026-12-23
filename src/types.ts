@@ -72,6 +72,7 @@ export interface ExportSessionOptions {
   since?: string;
   stdout?: boolean;
   format?: 'markdown' | 'json';
+  toc?: boolean;
 }
 
 export interface ExportAllResult {
@@ -101,5 +102,6 @@ export interface ResolvedConfig {
   stdout: boolean;
   copy: boolean;
   format: 'markdown' | 'json';
+  toc: boolean;
   explicitOut?: boolean;
 }

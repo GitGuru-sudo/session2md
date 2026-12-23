@@ -47,6 +47,7 @@ const BOOL_FLAGS = new Set([
   'hook',
   'stdout',
   'copy',
+  'toc',
 ]);
 const LONG_FLAGS = [
   'from',
@@ -70,6 +71,7 @@ const LONG_FLAGS = [
   'copy',
   'since',
   'format',
+  'toc',
 ];
 const COMMANDS = [
   'document',
@@ -109,6 +111,7 @@ Flags:
   --stdout             Print Markdown without writing or caching
   --copy               Copy the export to the system clipboard
   --format <format>    Write Markdown or structured JSON
+  --toc                Add a Contents list with links to user messages
   --list               List project sessions
   --mkdir              Create missing output directories
   --force              Replace an existing file without the session2md marker

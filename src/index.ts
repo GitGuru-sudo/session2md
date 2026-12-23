@@ -173,6 +173,42 @@ function messageCountPatch(count: number): string {
   return `${value}${' '.repeat(Math.max(0, MESSAGE_COUNT_WIDTH - value.length))}`;
 }
 
+function contentsText(titles: string[], firstAnchor = 1): string {
+  const lines = titles.map((title, index) => {
+    const label = title.replace(/([\\[\]])/g, '\\$1');
+    return `- [${label}](#user-${firstAnchor + index})`;
+  });
+  return `## Contents\n\n${lines.join('\n')}${lines.length > 0 ? '\n' : ''}\n`;
+}
+
+async function collectUserTitles(
+  adapter: Adapter,
+  session: SessionRef,
+  redact: boolean
+): Promise<string[]> {
+  const titles: string[] = [];
+  let lastMessageHash: string | undefined;
+  const messageHash = (message: Message): string =>
+    hash(JSON.stringify({ role: message.role, text: message.text, toolCalls: message.toolCalls }));
+  const consume = async (batch: Message[]): Promise<void> => {
+    const normalized = normalizeMessages(redactMessages(batch, redact).messages);
+    const messages =
+      normalized[0] !== undefined && messageHash(normalized[0]) === lastMessageHash
+        ? normalized.slice(1)
+        : normalized;
+    if (messages.length === 0) return;
+    lastMessageHash = messageHash(messages[messages.length - 1]);
+    for (const message of messages) {
+      if (message.role !== 'user') continue;
+      const title = message.text.replace(/\s+/g, ' ').trim().slice(0, 80);
+      titles.push(title || `User message ${titles.length + 1}`);
+    }
+  };
+  const result = await adapter.read(session, 0, consume);
+  await consume(result.messages);
+  return titles;
+}
+
 async function exportRef(
   adapter: Adapter,
   session: SessionRef,
@@ -194,7 +230,8 @@ async function exportRef(
     await validateOutput(outPath, { ...options, cwd });
     const cache = new SessionCache();
     const redact = options.redact !== false;
-    let entry = options.noCache === true || options.format === 'json' || options.stdout === true
+    const tocEnabled = options.toc === true && options.format !== 'json';
+    let entry = options.noCache === true || options.format === 'json' || options.stdout === true || tocEnabled
       ? null
       : await cache.find(session.path, outPath);
     const messagesOutput: Message[] = [];
@@ -204,6 +241,7 @@ async function exportRef(
         const offset = entry.offset;
         if (
           entry.redact !== redact ||
+          entry.toc !== tocEnabled ||
           entry.schemaVersion !== adapter.schemaVersion ||
           typeof offset !== 'number' ||
           !Number.isSafeInteger(offset) ||
@@ -223,6 +261,9 @@ async function exportRef(
         entry = null;
       }
     }
+    const contents = tocEnabled
+      ? contentsText(await collectUserTitles(adapter, session, redact))
+      : '';
     const messageHash = (message: Message): string =>
       hash(
         JSON.stringify({ role: message.role, text: message.text, toolCalls: message.toolCalls })
@@ -233,6 +274,7 @@ async function exportRef(
     let writer: Awaited<ReturnType<typeof atomicWriter>> | undefined;
     let countOffset = 0;
     let startTime: number | undefined;
+    let userMessageIndex = 1;
     const begin = async (): Promise<void> => {
       if (writer !== undefined || options.dryRun === true || options.format === 'json') return;
       writer = await atomicWriter(outPath);
@@ -245,7 +287,7 @@ async function exportRef(
           redact
         );
         countOffset = header.countOffset;
-        await writer.write(header.text);
+        await writer.write(header.text + contents);
       } else {
         for await (const chunk of createReadStream(outPath)) {
           const buffer = chunk as Buffer;
@@ -272,7 +314,9 @@ async function exportRef(
       await begin();
       const markdown =
         (entry === null && messageCount === messages.length ? '' : '\n') +
-        render(messages).slice(MARKER.length + 2);
+        render(messages, tocEnabled ? userMessageIndex : undefined).slice(MARKER.length + 2);
+      if (tocEnabled)
+        userMessageIndex += messages.filter((message) => message.role === 'user').length;
       if (options.stdout === true) textOutput.push(markdown);
       if (writer !== undefined) {
         await writer.write(markdown);
@@ -298,7 +342,7 @@ async function exportRef(
           currentBranch(session.cwd ?? cwd),
           redact
         );
-        textOutput.unshift(header.text);
+        textOutput.unshift(header.text + contents);
       } else if (entry === null && writer === undefined && options.format !== 'json') await begin();
       if (options.format === 'json') {
         const header = {
@@ -354,6 +398,7 @@ async function exportRef(
             unparseable: unparseableLines,
             redactedCount,
             lastMessageHash,
+            toc: tocEnabled,
           });
         } catch {
           warnings.push('Export succeeded; session cache could not be updated.');
@@ -403,6 +448,12 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     const outPath = await validateOutput(options.out, { ...options, cwd });
     const action = async (): Promise<ExportAllResult> => {
       await validateOutput(outPath, { ...options, cwd });
+      const archiveContents = options.toc === true
+        ? contentsText((await Promise.all(sessions.map(({ adapter, session }) => collectUserTitles(adapter, session, options.redact !== false)))).flat())
+        : '';
+      const archiveHeading = options.toc === true
+        ? `# Session archive\n\n${archiveContents}`
+        : '# Session archive\n';
       const exports: ExportResult[] = [];
       const writer = options.dryRun === true ? undefined : await atomicWriter(outPath);
       const stdoutParts: string[] = [];
@@ -418,6 +469,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         options.redact !== false
       );
       let headerWritten = false;
+      let userMessageIndex = 1;
       try {
         for (const { adapter, session } of sessions) {
           if (samePath(session.path, outPath))
@@ -446,7 +498,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
                 currentBranch(cwd),
                 options.redact !== false
               );
-              await write(`${sessionHeader.text}# Session archive\n`);
+              await write(`${sessionHeader.text}${archiveHeading}`);
               headerWritten = true;
             }
             if (!sectionWritten) {
@@ -457,14 +509,21 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
             }
             messageCount += messages.length;
             lastMessageHash = fingerprint(messages[messages.length - 1]);
-            await write('\n' + render(messages).slice(MARKER.length + 2));
+            await write(
+              '\n' +
+                render(messages, options.toc === true ? userMessageIndex : undefined).slice(
+                  MARKER.length + 2
+                )
+            );
+            if (options.toc === true)
+              userMessageIndex += messages.filter((message) => message.role === 'user').length;
           };
           const result = await adapter
             .read(session, 0, consume)
             .catch((error: unknown) => mapFsError(error, session.path));
           await consume(result.messages);
           if (!sectionWritten && !headerWritten) {
-            await write(`${header.text}# Session archive\n`);
+            await write(`${header.text}${archiveHeading}`);
             headerWritten = true;
           }
           if (messageCount === 0 && result.unparseable > 0)

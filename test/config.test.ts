@@ -15,23 +15,29 @@ describe('loadConfig', () => {
     assert.strictEqual(cfg.noRedact, false);
     assert.strictEqual(cfg.json, false);
     assert.strictEqual(cfg.dryRun, false);
+    assert.strictEqual(cfg.toc, false);
     assert.strictEqual(cfg.out, undefined);
   });
 
   test('env vars override defaults', () => {
     const orig = process.env.SESSION2MD_FROM;
     const orig2 = process.env.SESSION2MD_DEBUG;
+    const orig3 = process.env.SESSION2MD_TOC;
     process.env.SESSION2MD_FROM = 'codex';
     process.env.SESSION2MD_DEBUG = '1';
+    process.env.SESSION2MD_TOC = 'true';
     try {
       const cfg = loadConfig({}, tmpdir());
       assert.strictEqual(cfg.from, 'codex');
       assert.strictEqual(cfg.debug, true);
+      assert.strictEqual(cfg.toc, true);
     } finally {
       if (orig === undefined) delete process.env.SESSION2MD_FROM;
       else process.env.SESSION2MD_FROM = orig;
       if (orig2 === undefined) delete process.env.SESSION2MD_DEBUG;
       else process.env.SESSION2MD_DEBUG = orig2;
+      if (orig3 === undefined) delete process.env.SESSION2MD_TOC;
+      else process.env.SESSION2MD_TOC = orig3;
     }
   });
 

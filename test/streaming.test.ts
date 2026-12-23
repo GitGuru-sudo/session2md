@@ -97,6 +97,45 @@ test('streaming batches stay bounded, deduplicate across boundaries, and match a
   assert.equal(archive.exports[0].messageCount, 151);
 });
 
+test('TOC is opt-in, redacts and links collapsed user titles, and rebuilds when toggled', async () => {
+  const f = await fixture();
+  await writeFile(
+    f.path,
+    [
+      { type: 'user', message: { role: 'user', content: '  Find   token sk-abcdefghijklmnopqrstuvwxyz123456  ' } },
+      { type: 'assistant', message: { role: 'assistant', content: 'Done.' } },
+      { type: 'user', message: { role: 'user', content: 'Second question' } },
+    ].map((entry) => JSON.stringify(entry)).join('\n') + '\n'
+  );
+  const plain = await exportSession({ cwd: f.cwd });
+  const plainText = await readFile(plain.outPath, 'utf8');
+  assert.doesNotMatch(plainText, /## Contents/);
+  const withToc = await exportSession({ cwd: f.cwd, toc: true });
+  assert.equal(withToc.cached, false);
+  const tocText = await readFile(withToc.outPath, 'utf8');
+  assert.match(tocText, /## Contents/);
+  assert.match(tocText, /Find token/);
+  assert.match(tocText, /REDACTED/);
+  assert.match(tocText, /#user-1/);
+  assert.match(tocText, /#user-2/);
+  assert.match(tocText, /<a id=user-1><\/a>/);
+  assert.match(tocText, /<a id=user-2><\/a>/);
+  const toggledOff = await exportSession({ cwd: f.cwd });
+  assert.equal(toggledOff.cached, false);
+  assert.doesNotMatch(await readFile(toggledOff.outPath, 'utf8'), /## Contents/);
+});
+
+test('merged archive TOC links user messages across session sections', async () => {
+  const f = await fixture();
+  await writeFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'First' } }) + '\n');
+  const secondPath = join(f.path, '..', 'second.jsonl');
+  await writeFile(secondPath, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Second' } }) + '\n');
+  const result = await exportSessions({ cwd: f.cwd, from: 'claude', merge: true, out: 'archive.md', toc: true });
+  const archive = await readFile(result.outPath, 'utf8');
+  assert.match(archive, /- \[Second\]\(#user-1\)\n- \[First\]\(#user-2\)/);
+  assert.match(archive, /<a id=user-1><\/a>/);
+  assert.match(archive, /<a id=user-2><\/a>/);
+});
 test('CLI exports a conversation larger than its 48 MB heap without buffering the transcript', async () => {
   const f = await fixture();
   const handle = await open(f.path, 'w');

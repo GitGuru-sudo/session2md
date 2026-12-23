@@ -24,6 +24,7 @@ const DEFAULTS: ResolvedConfig = {
   stdout: false,
   copy: false,
   format: 'markdown',
+  toc: false,
 };
 
 type FlagValue = string | boolean | undefined;

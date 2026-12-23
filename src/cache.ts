@@ -26,6 +26,7 @@ export interface CacheEntry {
   unparseable?: number;
   redactedCount?: number;
   lastMessageHash?: string;
+  toc?: boolean;
 }
 
 function isEntry(value: unknown): value is CacheEntry {
