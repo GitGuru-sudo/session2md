@@ -864,10 +864,14 @@ test('doctor JSON and all completions include supported commands and safety flag
   const f = await fixture();
   const report = await cli(f.cwd, '--json', 'doctor');
   assert.equal(report.code, 0);
-  const tools = (JSON.parse(report.stdout) as { tools: { name: string; supported: boolean }[] }).tools;
+  const tools = (JSON.parse(report.stdout) as { tools: { name: string; supported: boolean }[] })
+    .tools;
   assert.equal(tools.length, 5);
   assert.deepEqual(
-    tools.filter((tool) => tool.supported).map((tool) => tool.name).sort(),
+    tools
+      .filter((tool) => tool.supported)
+      .map((tool) => tool.name)
+      .sort(),
     ['claude', 'codex']
   );
   const help = await cli(f.cwd, '--help');

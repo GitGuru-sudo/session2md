@@ -38,7 +38,10 @@ test('slash commands use documented formats, respect homes, and install idempote
   assert.match(skill, /session2md list --json/);
   assert.match(skill, /session2md search/);
   assert.match(skill, /--from claude.*--from codex/);
-  assert.equal(skill, await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8'));
+  assert.equal(
+    skill,
+    await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
+  );
   assert.match(result.warnings[0], /deprecated/);
   assert.deepEqual((await installCommands()).changed, []);
   await writeFile(result.paths[0], 'my personal command');

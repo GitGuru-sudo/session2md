@@ -23,7 +23,9 @@ export interface SearchMatch {
 }
 
 export function sessionIndexPath(cwd: string, out?: string): string {
-  return out === undefined ? resolve(cwd, '.session2md', 'index.json') : resolve(cwd, out, 'index.json');
+  return out === undefined
+    ? resolve(cwd, '.session2md', 'index.json')
+    : resolve(cwd, out, 'index.json');
 }
 
 function isIndexedSession(value: unknown): value is IndexedSession {
@@ -110,7 +112,10 @@ export async function searchIndexedSessions(
 ): Promise<SearchMatch[]> {
   const needle = query.toLocaleLowerCase();
   if (needle.length === 0) return [];
-  const root = indexPath === undefined || sessions.length === 0 ? undefined : await realpath(dirname(indexPath));
+  const root =
+    indexPath === undefined || sessions.length === 0
+      ? undefined
+      : await realpath(dirname(indexPath));
   const matches: SearchMatch[] = [];
   for (const session of sessions) {
     if (from !== 'auto' && session.tool !== from) continue;

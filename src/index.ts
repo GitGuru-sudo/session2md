@@ -560,7 +560,10 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     const manifest = `${MARKER}\n\n# Session archive\n\n${exports.map((result) => `- [${basename(result.outPath)}](${encodeURIComponent(basename(result.outPath))}) — ${result.messageCount} messages`).join('\n')}\n`;
     if (options.dryRun !== true) {
       await writeFileAtomic(indexPath, manifest);
-      await writeFileAtomic(sessionIndexFile, JSON.stringify({ version: 1, sessions: indexEntries }, null, 2) + '\n');
+      await writeFileAtomic(
+        sessionIndexFile,
+        JSON.stringify({ version: 1, sessions: indexEntries }, null, 2) + '\n'
+      );
     }
     return {
       outPath,
@@ -571,16 +574,21 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
   return options.dryRun === true ? action() : withFileLock(`${indexPath}.session2md.lock`, action);
 }
 
-export async function listIndexedSessions(options: {
-  cwd?: string;
-  out?: string;
-  from?: ToolId | 'auto';
-} = {}): Promise<IndexedSession[]> {
+export async function listIndexedSessions(
+  options: {
+    cwd?: string;
+    out?: string;
+    from?: ToolId | 'auto';
+  } = {}
+): Promise<IndexedSession[]> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const path = sessionIndexPath(cwd, options.out);
   const index = await readSessionIndex(path, cwd, options.out !== undefined);
   return index.sessions
-    .filter((session) => options.from === undefined || options.from === 'auto' || session.tool === options.from)
+    .filter(
+      (session) =>
+        options.from === undefined || options.from === 'auto' || session.tool === options.from
+    )
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 

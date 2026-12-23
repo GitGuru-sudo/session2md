@@ -181,7 +181,8 @@ All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_D
 | Tool | Status | Location override |
 | --- | --- | --- |
 | Claude Code | Supported | `CLAUDE_CONFIG_DIR` (default `~/.claude`) |
-| Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) || Gemini CLI | Planned | `GEMINI_CLI_HOME` |
+| Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) |
+| Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
 | Cursor | Planned | — |
 

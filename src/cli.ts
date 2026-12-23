@@ -63,8 +63,20 @@ const LONG_FLAGS = [
   'force',
   'hook',
 ];
-const COMMANDS = ['document', 'list', 'search', 'doctor', 'cache', 'completion', 'install', 'install-hooks'];
-const SUPPORTED_FROM = ['auto', ...ADAPTERS.filter((adapter) => adapter.supported !== false).map((adapter) => adapter.name)];
+const COMMANDS = [
+  'document',
+  'list',
+  'search',
+  'doctor',
+  'cache',
+  'completion',
+  'install',
+  'install-hooks',
+];
+const SUPPORTED_FROM = [
+  'auto',
+  ...ADAPTERS.filter((adapter) => adapter.supported !== false).map((adapter) => adapter.name),
+];
 const HELP = `session2md — your coding conversations, saved as Markdown
 
 Usage: session2md [command] [flags]
@@ -206,7 +218,11 @@ export async function run(argv: string[]): Promise<number> {
 async function dispatch(command: string, args: string[], config: ResolvedConfig): Promise<number> {
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
-    const sessions = await listIndexedSessions({ cwd: process.cwd(), out: config.out, from: config.from });
+    const sessions = await listIndexedSessions({
+      cwd: process.cwd(),
+      out: config.out,
+      from: config.from,
+    });
     if (config.json) console.log(JSON.stringify(sessions, null, 2));
     else if (!config.quiet) {
       console.log('TOOL\tSTARTED\tMESSAGES\tTITLE\tEXPORT');
