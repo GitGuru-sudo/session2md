@@ -25,6 +25,7 @@ import {
 } from './io.js';
 import { SessionCache, hash, hashFile, tailHash } from './cache.js';
 import { withFileLock } from './lock.js';
+import { sinceTimestamp } from './filters.js';
 import {
   readExportMetadata,
   readSessionIndex,
@@ -178,7 +179,10 @@ async function exportRef(
   options: ExportSessionOptions
 ): Promise<ExportResult> {
   const cwd = resolve(options.cwd ?? process.cwd());
-  const outPath = await validateOutput(options.out ?? 'CONVERSATION.md', {
+  const defaultName = options.format === 'json' ? 'CONVERSATION.json' : 'CONVERSATION.md';
+  if (options.format === 'json' && extname(options.out ?? defaultName).toLowerCase() !== '.json')
+    throw new UsageError('--format json requires a .json output path');
+  const outPath = await validateOutput(options.out ?? defaultName, {
     ...options,
     cwd,
     mkdir: options.mkdir === true || (options.hook === true && options.out === undefined),
@@ -190,7 +194,11 @@ async function exportRef(
     await validateOutput(outPath, { ...options, cwd });
     const cache = new SessionCache();
     const redact = options.redact !== false;
-    let entry = options.noCache === true ? null : await cache.find(session.path, outPath);
+    let entry = options.noCache === true || options.format === 'json' || options.stdout === true
+      ? null
+      : await cache.find(session.path, outPath);
+    const messagesOutput: Message[] = [];
+    const textOutput: string[] = [];
     if (entry !== null) {
       try {
         const offset = entry.offset;
@@ -226,7 +234,7 @@ async function exportRef(
     let countOffset = 0;
     let startTime: number | undefined;
     const begin = async (): Promise<void> => {
-      if (writer !== undefined || options.dryRun === true) return;
+      if (writer !== undefined || options.dryRun === true || options.format === 'json') return;
       writer = await atomicWriter(outPath);
       if (entry === null) {
         const header = frontmatter(
@@ -254,6 +262,7 @@ async function exportRef(
           ? normalized.slice(1)
           : normalized;
       if (messages.length === 0) return;
+      if (options.format === 'json') messagesOutput.push(...messages);
       if (entry === null && startTime === undefined)
         startTime = messages.find(
           (message) => message.ts !== undefined && Number.isFinite(message.ts)
@@ -264,6 +273,7 @@ async function exportRef(
       const markdown =
         (entry === null && messageCount === messages.length ? '' : '\n') +
         render(messages).slice(MARKER.length + 2);
+      if (options.stdout === true) textOutput.push(markdown);
       if (writer !== undefined) {
         await writer.write(markdown);
       }
@@ -280,7 +290,30 @@ async function exportRef(
         throw new CorruptSessionError(
           `No readable conversation messages in ${session.path}; ${result.unparseable} unparseable lines`
         );
-      if (entry === null && writer === undefined) await begin();
+      if (options.stdout === true && options.format !== 'json') {
+        const header = frontmatter(
+          adapter.name,
+          startTime ?? session.startedAt ?? session.mtimeMs,
+          session.cwd ?? cwd,
+          currentBranch(session.cwd ?? cwd),
+          redact
+        );
+        textOutput.unshift(header.text);
+      } else if (entry === null && writer === undefined && options.format !== 'json') await begin();
+      if (options.format === 'json') {
+        const header = {
+          generator: 'session2md',
+          tool: adapter.name,
+          date: new Date(startTime ?? session.startedAt ?? session.mtimeMs).toISOString(),
+          cwd: session.cwd ?? cwd,
+          branch: currentBranch(session.cwd ?? cwd),
+          messages: messagesOutput,
+          redacted: redact,
+        };
+        const content = `${JSON.stringify(header, null, 2)}\n`;
+        if (options.stdout === true) textOutput.push(content);
+        else if (options.dryRun !== true) await writeFileAtomic(outPath, content);
+      }
       if (writer !== undefined) {
         if (entry !== null) {
           countOffset = frontmatter(
@@ -302,7 +335,7 @@ async function exportRef(
     const unparseableLines = (entry?.unparseable ?? 0) + result.unparseable;
     const warnings = options.hook === true ? [] : gitWarnings(cwd, outPath);
     if (options.dryRun !== true) {
-      if (options.noCache !== true) {
+      if (options.noCache !== true && options.format !== 'json' && options.stdout !== true) {
         try {
           const stat = await lstat(session.path);
           await cache.set({
@@ -337,6 +370,7 @@ async function exportRef(
       tool: adapter.name,
       session,
       warnings,
+      ...(options.stdout === true ? { content: textOutput.join('') } : {}),
     };
   };
   return options.dryRun === true ? action() : withFileLock(`${outPath}.session2md.lock`, action);
@@ -358,7 +392,12 @@ export async function exportSession(options: ExportSessionOptions = {}): Promise
 
 export async function exportSessions(options: ExportSessionOptions = {}): Promise<ExportAllResult> {
   const cwd = resolve(options.cwd ?? process.cwd());
-  const sessions = resolveSessions(options.from, cwd);
+  const allSessions = resolveSessions(options.from, cwd);
+  const sessions = options.since === undefined
+    ? allSessions
+    : allSessions.filter(({ session }) => (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(options.since ?? ''));
+  if (sessions.length === 0)
+    throw new SessionNotFoundError(`No sessions found since ${options.since}.`);
   if (options.merge === true) {
     if (options.out === undefined) throw new UsageError('--merge requires --out <file>');
     const outPath = await validateOutput(options.out, { ...options, cwd });
@@ -366,6 +405,11 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
       await validateOutput(outPath, { ...options, cwd });
       const exports: ExportResult[] = [];
       const writer = options.dryRun === true ? undefined : await atomicWriter(outPath);
+      const stdoutParts: string[] = [];
+      const write = async (text: string): Promise<void> => {
+        if (options.stdout === true) stdoutParts.push(text);
+        await writer?.write(text);
+      };
       const header = frontmatter(
         'archive',
         sessions[0]?.session.mtimeMs ?? Date.now(),
@@ -402,25 +446,25 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
                 currentBranch(cwd),
                 options.redact !== false
               );
-              await writer?.write(`${sessionHeader.text}# Session archive\n`);
+              await write(`${sessionHeader.text}# Session archive\n`);
               headerWritten = true;
             }
             if (!sectionWritten) {
-              await writer?.write(
+              await write(
                 `\n## ${adapter.name}: ${basename(session.path).replace(/[\r\n]/g, ' ')}\n`
               );
               sectionWritten = true;
             }
             messageCount += messages.length;
             lastMessageHash = fingerprint(messages[messages.length - 1]);
-            await writer?.write('\n' + render(messages).slice(MARKER.length + 2));
+            await write('\n' + render(messages).slice(MARKER.length + 2));
           };
           const result = await adapter
             .read(session, 0, consume)
             .catch((error: unknown) => mapFsError(error, session.path));
           await consume(result.messages);
           if (!sectionWritten && !headerWritten) {
-            await writer?.write(`${header.text}# Session archive\n`);
+            await write(`${header.text}# Session archive\n`);
             headerWritten = true;
           }
           if (messageCount === 0 && result.unparseable > 0)
@@ -438,12 +482,21 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
           });
         }
         const totalMessages = exports.reduce((total, item) => total + item.messageCount, 0);
-        await writer?.patch(header.countOffset, messageCountPatch(totalMessages));
+        if (options.stdout === true && stdoutParts.length > 0) {
+          const text = stdoutParts.join('');
+          const offset = header.countOffset;
+          stdoutParts.splice(0, stdoutParts.length, `${text.slice(0, offset)}${messageCountPatch(totalMessages)}${text.slice(offset + 20)}`);
+        } else await writer?.patch(header.countOffset, messageCountPatch(totalMessages));
         await writer?.commit();
       } finally {
         await writer?.abort();
       }
-      return { outPath, exports, warnings: gitWarnings(cwd, outPath) };
+      return {
+        outPath,
+        exports,
+        warnings: options.stdout === true ? [] : gitWarnings(cwd, outPath),
+        ...(options.stdout === true ? { content: stdoutParts.join('') } : {}),
+      };
     };
     return options.dryRun === true ? action() : withFileLock(`${outPath}.session2md.lock`, action);
   }
@@ -476,7 +529,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
       session,
       out: join(
         outPath,
-        `${adapter.name}-${basename(session.path, '.jsonl').replace(/[^a-zA-Z0-9_-]/g, '-')}-${hash(session.path).slice(0, 10)}.md`
+        `${adapter.name}-${basename(session.path, '.jsonl').replace(/[^a-zA-Z0-9_-]/g, '-')}-${hash(session.path).slice(0, 10)}.${options.format === 'json' ? 'json' : 'md'}`
       ),
     }));
     await validateOutput(sessionIndexFile, {
@@ -592,6 +645,7 @@ export async function listIndexedSessions(
     cwd?: string;
     out?: string;
     from?: ToolId | 'auto';
+    since?: string;
   } = {}
 ): Promise<IndexedSession[]> {
   const cwd = resolve(options.cwd ?? process.cwd());
@@ -600,18 +654,22 @@ export async function listIndexedSessions(
   return index.sessions
     .filter(
       (session) =>
-        options.from === undefined || options.from === 'auto' || session.tool === options.from
+        (options.from === undefined || options.from === 'auto' || session.tool === options.from) &&
+        (options.since === undefined || Date.parse(session.startedAt) >= sinceTimestamp(options.since))
     )
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 
 export async function searchSessions(
   query: string,
-  options: { cwd?: string; out?: string; from?: ToolId | 'auto' } = {}
+  options: { cwd?: string; out?: string; from?: ToolId | 'auto'; since?: string } = {}
 ): Promise<SearchMatch[]> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const path = sessionIndexPath(cwd, options.out);
   const index = await readSessionIndex(path, cwd, options.out !== undefined);
-  const matches = await searchIndexedSessions(index.sessions, query, options.from, path);
+  const sessions = options.since === undefined
+    ? index.sessions
+    : index.sessions.filter((session) => Date.parse(session.startedAt) >= sinceTimestamp(options.since ?? ''));
+  const matches = await searchIndexedSessions(sessions, query, options.from, path);
   return matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

@@ -4,7 +4,8 @@ import { writeFile, readFile, access, mkdir } from 'node:fs/promises';
 import { isolatedTemp as mkdtemp, isolateTests } from './helpers.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs, run } from '../dist/cli.js';
+import { copyToClipboard, parseArgs, run } from '../dist/cli.js';
+import { SessionCache } from '../dist/cache.js';
 import { exportSession, listSessions } from '../dist/index.js';
 import { SessionNotFoundError } from '../dist/errors.js';
 import type { ToolId } from '../dist/types.js';
@@ -45,6 +46,14 @@ describe('parseArgs', () => {
   test('parses --out path', () => {
     const { flags } = parseArgs(['--out', './chat.md']);
     assert.strictEqual(flags.out, './chat.md');
+  });
+
+  test('parses since, stdout, copy and format options', () => {
+    const { flags } = parseArgs(['--since', '2w', '--stdout', '--copy', '--format', 'json']);
+    assert.equal(flags.since, '2w');
+    assert.equal(flags.stdout, true);
+    assert.equal(flags.copy, true);
+    assert.equal(flags.format, 'json');
   });
 
   test('recognizes commands', () => {
@@ -185,6 +194,142 @@ describe('CLI run', () => {
 
   test('completion with bad shell exits 2', async () => {
     assert.strictEqual(await run(['node', 'cli', 'completion', 'powershell']), 2);
+  });
+
+  test('invalid since, unsupported format, and stdout all without merge exit 2', async () => {
+    assert.equal(await run(['node', 'cli', 'list', '--since', 'yesterday']), 2);
+    assert.equal(await run(['node', 'cli', '--format', 'yaml']), 2);
+    assert.equal(await run(['node', 'cli', '--stdout', '--all']), 2);
+    assert.equal(await run(['node', 'cli', '--stdout', '--format', 'json']), 2);
+  });
+
+  test('stdout emits redacted Markdown without creating output or cache files', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(String(args[0]));
+    try {
+      process.chdir(cwd);
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--stdout']), 0);
+      assert.match(logs.join('\n'), /^---\ngenerator: session2md/);
+      assert.match(logs.join('\n'), /sk-\[REDACTED\]/);
+      await assert.rejects(access(join(cwd, 'CONVERSATION.md')), { code: 'ENOENT' });
+      await assert.rejects(access(new SessionCache().file), { code: 'ENOENT' });
+    } finally {
+      console.log = originalLog;
+      process.chdir(previousCwd);
+    }
+  });
+
+  test('stdout with all and merge prints the archive without writing it', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(String(args[0]));
+    const out = join(cwd, 'archive.md');
+    try {
+      process.chdir(cwd);
+      assert.equal(
+        await run(['node', 'cli', '--all', '--merge', '--stdout', '--from', 'claude', '--out', out]),
+        0
+      );
+      assert.match(logs.join('\n'), /^---\ngenerator: session2md/);
+      await assert.rejects(access(out), { code: 'ENOENT' });
+    } finally {
+      console.log = originalLog;
+      process.chdir(previousCwd);
+    }
+  });
+
+  test('JSON export is redacted and recognized for overwrite; handwritten JSON needs force', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const out = join(cwd, 'conversation.json');
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => errors.push(String(args[0]));
+    try {
+      process.chdir(cwd);
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 0);
+      const data = JSON.parse(await readFile(out, 'utf8')) as { tool: string; messages: Array<{ text: string }> };
+      assert.equal(data.tool, 'claude');
+      assert.ok(data.messages.length >= 2);
+      assert.ok(!JSON.stringify(data).includes('sk-proj-1234567890abcdef'));
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 0);
+      await writeFile(out, '{handwritten:true}\n');
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 2);
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--force', '--out', out]), 0);
+      assert.match(errors.join('\n'), /unmarked file/);
+    } finally {
+      console.error = originalError;
+      process.chdir(previousCwd);
+    }
+  });
+
+  test('copy reports unavailable clipboard command without throwing', () => {
+    assert.equal(copyToClipboard('test', [['session2md-missing-clipboard-tool', []]]), false);
+  });
+
+  test('copy falls back with a warning while keeping the export when clipboard is unavailable', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const previousPath = process.env.PATH;
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => errors.push(String(args[0]));
+    try {
+      process.chdir(cwd);
+      process.env.PATH = join(cwd, 'empty-path');
+      assert.equal(await run(['node', 'cli', '--from', 'claude', '--copy', '--quiet']), 0);
+      assert.ok((await readFile(join(cwd, 'CONVERSATION.md'), 'utf8')).startsWith('---\n'));
+      assert.match(errors.join('\n'), /no available clipboard command/);
+    } finally {
+      console.error = originalError;
+      process.chdir(previousCwd);
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+  });
+
+  test('since filters all, indexed list, and indexed search by session start', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const logs: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (...args: unknown[]) => logs.push(String(args[0]));
+    console.error = (...args: unknown[]) => logs.push(String(args[0]));
+    try {
+      process.chdir(cwd);
+      assert.equal(await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2027-01-01']), 3);
+      assert.equal(await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2020-01-01', '--quiet']), 0);
+      assert.equal(await run(['node', 'cli', 'list', '--since', '2027-01-01']), 0);
+      assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2027-01-01']), 3);
+      assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2020-01-01']), 0);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      process.chdir(previousCwd);
+    }
+  });
+
+  test('JSON all-export writes JSON files but Markdown search ignores them', async () => {
+    const cwd = await claudeSessionDir();
+    const previousCwd = process.cwd();
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(String(args[0]));
+    try {
+      process.chdir(cwd);
+      assert.equal(await run(['node', 'cli', '--all', '--format', 'json', '--from', 'claude', '--quiet']), 0);
+      assert.ok(logs.length === 0);
+      assert.equal(await run(['node', 'cli', 'search', 'hello']), 3);
+    } finally {
+      console.log = originalLog;
+      process.chdir(previousCwd);
+    }
   });
 
   test('export to a missing parent requires --mkdir and exits 2', async () => {

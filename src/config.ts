@@ -20,6 +20,10 @@ const DEFAULTS: ResolvedConfig = {
   mkdir: false,
   force: false,
   hook: false,
+  since: undefined,
+  stdout: false,
+  copy: false,
+  format: 'markdown',
 };
 
 type FlagValue = string | boolean | undefined;
