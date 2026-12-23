@@ -13,11 +13,14 @@ test('sinceTimestamp parses durations and strict UTC dates', () => {
 
 test('sinceTimestamp rejects unsupported and impossible values with exit code 2', () => {
   for (const value of ['0d', '1m', '2026-02-30', 'yesterday']) {
-    assert.throws(() => sinceTimestamp(value), (error: unknown) => {
-      assert.ok(error instanceof UsageError);
-      assert.equal(error.exitCode, 2);
-      assert.match(error.message, /Invalid --since value/);
-      return true;
-    });
+    assert.throws(
+      () => sinceTimestamp(value),
+      (error: unknown) => {
+        assert.ok(error instanceof UsageError);
+        assert.equal(error.exitCode, 2);
+        assert.match(error.message, /Invalid --since value/);
+        return true;
+      }
+    );
   }
 });

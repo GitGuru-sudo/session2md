@@ -245,7 +245,17 @@ describe('CLI run', () => {
     try {
       process.chdir(cwd);
       assert.equal(
-        await run(['node', 'cli', '--all', '--merge', '--stdout', '--from', 'claude', '--out', out]),
+        await run([
+          'node',
+          'cli',
+          '--all',
+          '--merge',
+          '--stdout',
+          '--from',
+          'claude',
+          '--out',
+          out,
+        ]),
         0
       );
       assert.match(logs.join('\n'), /^---\ngenerator: session2md/);
@@ -265,15 +275,30 @@ describe('CLI run', () => {
     console.error = (...args: unknown[]) => errors.push(String(args[0]));
     try {
       process.chdir(cwd);
-      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 0);
-      const data = JSON.parse(await readFile(out, 'utf8')) as { tool: string; messages: Array<{ text: string }> };
+      assert.equal(
+        await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]),
+        0
+      );
+      const data = JSON.parse(await readFile(out, 'utf8')) as {
+        tool: string;
+        messages: Array<{ text: string }>;
+      };
       assert.equal(data.tool, 'claude');
       assert.ok(data.messages.length >= 2);
       assert.ok(!JSON.stringify(data).includes('sk-proj-1234567890abcdef'));
-      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 0);
+      assert.equal(
+        await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]),
+        0
+      );
       await writeFile(out, '{handwritten:true}\n');
-      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]), 2);
-      assert.equal(await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--force', '--out', out]), 0);
+      assert.equal(
+        await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--out', out]),
+        2
+      );
+      assert.equal(
+        await run(['node', 'cli', '--from', 'claude', '--format', 'json', '--force', '--out', out]),
+        0
+      );
       assert.match(errors.join('\n'), /unmarked file/);
     } finally {
       console.error = originalError;
@@ -316,8 +341,14 @@ describe('CLI run', () => {
     console.error = (...args: unknown[]) => logs.push(String(args[0]));
     try {
       process.chdir(cwd);
-      assert.equal(await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2027-01-01']), 3);
-      assert.equal(await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2020-01-01', '--quiet']), 0);
+      assert.equal(
+        await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2027-01-01']),
+        3
+      );
+      assert.equal(
+        await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2020-01-01', '--quiet']),
+        0
+      );
       assert.equal(await run(['node', 'cli', 'list', '--since', '2027-01-01']), 0);
       assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2027-01-01']), 3);
       assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2020-01-01']), 0);
@@ -336,7 +367,10 @@ describe('CLI run', () => {
     console.log = (...args: unknown[]) => logs.push(String(args[0]));
     try {
       process.chdir(cwd);
-      assert.equal(await run(['node', 'cli', '--all', '--format', 'json', '--from', 'claude', '--quiet']), 0);
+      assert.equal(
+        await run(['node', 'cli', '--all', '--format', 'json', '--from', 'claude', '--quiet']),
+        0
+      );
       assert.ok(logs.length === 0);
       assert.equal(await run(['node', 'cli', 'search', 'hello']), 3);
     } finally {

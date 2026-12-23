@@ -149,7 +149,11 @@ export function copyToClipboard(
     ? [['clip', []]]
     : process.platform === 'darwin'
       ? [['pbcopy', []]]
-      : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]]
+      : [
+          ['wl-copy', []],
+          ['xclip', ['-selection', 'clipboard']],
+          ['xsel', ['--clipboard', '--input']],
+        ]
 ): boolean {
   for (const [commandName, commandArgs] of commands) {
     const result = spawnSync(commandName, [...commandArgs], {
@@ -271,7 +275,13 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
   if (command === 'watch') {
     if (config.all) throw new UsageError('watch does not support --all');
     if (args.length > 0) throw new UsageError('watch does not accept positional arguments');
-    if (config.merge || config.stdout || config.format !== 'markdown' || config.copy || config.since !== undefined)
+    if (
+      config.merge ||
+      config.stdout ||
+      config.format !== 'markdown' ||
+      config.copy ||
+      config.since !== undefined
+    )
       throw new UsageError('watch supports only --from, --out, and --quiet');
     return await watchSession({
       from: config.from,
@@ -318,9 +328,13 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     if (args.length > 0) throw new UsageError(`Unexpected argument: ${args[0]}`);
     if (config.list) {
       const found = await listSessions({ from: config.from });
-      const sessions = config.since === undefined
-        ? found
-        : found.filter((session) => (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(config.since ?? ''));
+      const sessions =
+        config.since === undefined
+          ? found
+          : found.filter(
+              (session) =>
+                (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(config.since ?? '')
+            );
       if (config.json) console.log(JSON.stringify(sessions, null, 2));
       else if (!config.quiet)
         for (const session of sessions)

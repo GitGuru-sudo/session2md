@@ -26,7 +26,10 @@ async function put(path: string, content: string): Promise<void> {
 }
 
 test('embedded install skill is byte-identical to the repository skill', async () => {
-  assert.equal(SKILL_CONTENT, await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8'));
+  assert.equal(
+    SKILL_CONTENT,
+    await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
+  );
 });
 
 test('slash commands use documented formats, respect homes, and install idempotently', async () => {

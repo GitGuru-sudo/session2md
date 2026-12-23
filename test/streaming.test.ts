@@ -103,10 +103,15 @@ test('TOC is opt-in, redacts and links collapsed user titles, and rebuilds when 
   await writeFile(
     f.path,
     [
-      { type: 'user', message: { role: 'user', content: '  Find   token sk-abcdefghijklmnopqrstuvwxyz123456  ' } },
+      {
+        type: 'user',
+        message: { role: 'user', content: '  Find   token sk-abcdefghijklmnopqrstuvwxyz123456  ' },
+      },
       { type: 'assistant', message: { role: 'assistant', content: 'Done.' } },
       { type: 'user', message: { role: 'user', content: 'Second question' } },
-    ].map((entry) => JSON.stringify(entry)).join('\n') + '\n'
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n'
   );
   const plain = await exportSession({ cwd: f.cwd });
   const plainText = await readFile(plain.outPath, 'utf8');
@@ -128,10 +133,22 @@ test('TOC is opt-in, redacts and links collapsed user titles, and rebuilds when 
 
 test('merged archive TOC links user messages across session sections', async () => {
   const f = await fixture();
-  await writeFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'First' } }) + '\n');
+  await writeFile(
+    f.path,
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'First' } }) + '\n'
+  );
   const secondPath = join(f.path, '..', 'second.jsonl');
-  await writeFile(secondPath, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Second' } }) + '\n');
-  const result = await exportSessions({ cwd: f.cwd, from: 'claude', merge: true, out: 'archive.md', toc: true });
+  await writeFile(
+    secondPath,
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'Second' } }) + '\n'
+  );
+  const result = await exportSessions({
+    cwd: f.cwd,
+    from: 'claude',
+    merge: true,
+    out: 'archive.md',
+    toc: true,
+  });
   const archive = await readFile(result.outPath, 'utf8');
   assert.match(archive, /- \[Second\]\(#user-1\)\n- \[First\]\(#user-2\)/);
   assert.match(archive, /<a id=user-1><\/a>/);
@@ -139,18 +156,29 @@ test('merged archive TOC links user messages across session sections', async () 
 });
 test('watch incrementally updates the newest session, skips unchanged files, switches sessions and cleans up', async () => {
   const f = await fixture();
-  await writeFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Initial watch' } }) + '\n');
+  await writeFile(
+    f.path,
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'Initial watch' } }) + '\n'
+  );
   const cliPath = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
-  const child = spawn(process.execPath, [cliPath, 'watch', '--from', 'claude', '--out', 'watch.md'], {
-    cwd: f.cwd,
-    env: process.env,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    [cliPath, 'watch', '--from', 'claude', '--out', 'watch.md'],
+    {
+      cwd: f.cwd,
+      env: process.env,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   let stdout = '';
   let stderr = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
   const waitFor = async (predicate: () => boolean | Promise<boolean>): Promise<void> => {
     for (let attempt = 0; attempt < 120; attempt++) {
       if (await predicate()) return;
@@ -165,11 +193,17 @@ test('watch incrementally updates the newest session, skips unchanged files, swi
     const unchangedStat = await lstat(outputPath);
     await sleep(900);
     assert.equal((await lstat(outputPath)).mtimeMs, unchangedStat.mtimeMs);
-    await appendFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Appended update' } }) + '\n');
+    await appendFile(
+      f.path,
+      JSON.stringify({ type: 'user', message: { role: 'user', content: 'Appended update' } }) + '\n'
+    );
     await waitFor(() => stdout.split('Updated').length >= 3);
     assert.match(await readFile(outputPath, 'utf8'), /Appended update/);
     const newerPath = join(f.path, '..', 'newer-session.jsonl');
-    await writeFile(newerPath, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Newer session' } }) + '\n');
+    await writeFile(
+      newerPath,
+      JSON.stringify({ type: 'user', message: { role: 'user', content: 'Newer session' } }) + '\n'
+    );
     const future = new Date(Date.now() + 5000);
     await utimes(newerPath, future, future);
     await waitFor(() => stdout.includes('Switched to newer session: newer-session.jsonl'));

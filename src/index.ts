@@ -231,9 +231,10 @@ async function exportRef(
     const cache = new SessionCache();
     const redact = options.redact !== false;
     const tocEnabled = options.toc === true && options.format !== 'json';
-    let entry = options.noCache === true || options.format === 'json' || options.stdout === true || tocEnabled
-      ? null
-      : await cache.find(session.path, outPath);
+    let entry =
+      options.noCache === true || options.format === 'json' || options.stdout === true || tocEnabled
+        ? null
+        : await cache.find(session.path, outPath);
     const messagesOutput: Message[] = [];
     const textOutput: string[] = [];
     if (entry !== null) {
@@ -438,9 +439,13 @@ export async function exportSession(options: ExportSessionOptions = {}): Promise
 export async function exportSessions(options: ExportSessionOptions = {}): Promise<ExportAllResult> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const allSessions = resolveSessions(options.from, cwd);
-  const sessions = options.since === undefined
-    ? allSessions
-    : allSessions.filter(({ session }) => (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(options.since ?? ''));
+  const sessions =
+    options.since === undefined
+      ? allSessions
+      : allSessions.filter(
+          ({ session }) =>
+            (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(options.since ?? '')
+        );
   if (sessions.length === 0)
     throw new SessionNotFoundError(`No sessions found since ${options.since}.`);
   if (options.merge === true) {
@@ -448,12 +453,20 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     const outPath = await validateOutput(options.out, { ...options, cwd });
     const action = async (): Promise<ExportAllResult> => {
       await validateOutput(outPath, { ...options, cwd });
-      const archiveContents = options.toc === true
-        ? contentsText((await Promise.all(sessions.map(({ adapter, session }) => collectUserTitles(adapter, session, options.redact !== false)))).flat())
-        : '';
-      const archiveHeading = options.toc === true
-        ? `# Session archive\n\n${archiveContents}`
-        : '# Session archive\n';
+      const archiveContents =
+        options.toc === true
+          ? contentsText(
+              (
+                await Promise.all(
+                  sessions.map(({ adapter, session }) =>
+                    collectUserTitles(adapter, session, options.redact !== false)
+                  )
+                )
+              ).flat()
+            )
+          : '';
+      const archiveHeading =
+        options.toc === true ? `# Session archive\n\n${archiveContents}` : '# Session archive\n';
       const exports: ExportResult[] = [];
       const writer = options.dryRun === true ? undefined : await atomicWriter(outPath);
       const stdoutParts: string[] = [];
@@ -544,7 +557,11 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         if (options.stdout === true && stdoutParts.length > 0) {
           const text = stdoutParts.join('');
           const offset = header.countOffset;
-          stdoutParts.splice(0, stdoutParts.length, `${text.slice(0, offset)}${messageCountPatch(totalMessages)}${text.slice(offset + 20)}`);
+          stdoutParts.splice(
+            0,
+            stdoutParts.length,
+            `${text.slice(0, offset)}${messageCountPatch(totalMessages)}${text.slice(offset + 20)}`
+          );
         } else await writer?.patch(header.countOffset, messageCountPatch(totalMessages));
         await writer?.commit();
       } finally {
@@ -714,7 +731,8 @@ export async function listIndexedSessions(
     .filter(
       (session) =>
         (options.from === undefined || options.from === 'auto' || session.tool === options.from) &&
-        (options.since === undefined || Date.parse(session.startedAt) >= sinceTimestamp(options.since))
+        (options.since === undefined ||
+          Date.parse(session.startedAt) >= sinceTimestamp(options.since))
     )
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
@@ -726,9 +744,12 @@ export async function searchSessions(
   const cwd = resolve(options.cwd ?? process.cwd());
   const path = sessionIndexPath(cwd, options.out);
   const index = await readSessionIndex(path, cwd, options.out !== undefined);
-  const sessions = options.since === undefined
-    ? index.sessions
-    : index.sessions.filter((session) => Date.parse(session.startedAt) >= sinceTimestamp(options.since ?? ''));
+  const sessions =
+    options.since === undefined
+      ? index.sessions
+      : index.sessions.filter(
+          (session) => Date.parse(session.startedAt) >= sinceTimestamp(options.since ?? '')
+        );
   const matches = await searchIndexedSessions(sessions, query, options.from, path);
   return matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

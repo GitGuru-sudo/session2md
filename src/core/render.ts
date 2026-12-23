@@ -23,9 +23,8 @@ export function render(messages: Message[], userAnchorStart?: number): string {
       }
       parts.push(tools.join('\n'));
     }
-    const anchor = userAnchorStart !== undefined && m.role === 'user'
-      ? `<a id=user-${userAnchor++}></a>\n`
-      : '';
+    const anchor =
+      userAnchorStart !== undefined && m.role === 'user' ? `<a id=user-${userAnchor++}></a>\n` : '';
     blocks.push(`${anchor}${parts.join('\n\n')}`);
   }
   return blocks.join('\n\n') + '\n';

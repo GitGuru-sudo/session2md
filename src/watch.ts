@@ -45,7 +45,8 @@ export async function watchSession(options: WatchOptions): Promise<number> {
         let newest: SelectedSession;
         try {
           const [session] = await listSessions({ from: options.from, cwd });
-          if (session === undefined) throw new SessionNotFoundError(`No sessions found for cwd "${cwd}".`);
+          if (session === undefined)
+            throw new SessionNotFoundError(`No sessions found for cwd "${cwd}".`);
           newest = { path: session.path, mtimeMs: session.mtimeMs, size: session.size };
         } catch (error) {
           if (selected === undefined) throw error;

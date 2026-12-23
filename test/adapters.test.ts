@@ -234,17 +234,23 @@ test('Cursor adapter reads verified local agent-transcript JSONL fixtures', asyn
   );
   await mkdir(projectDir, { recursive: true });
   const path = join(projectDir, 'fixture-session.jsonl');
-  await writeFile(path, await readFile(new URL('./fixtures/cursor/session.jsonl', import.meta.url)));
+  await writeFile(
+    path,
+    await readFile(new URL('./fixtures/cursor/session.jsonl', import.meta.url))
+  );
   const [session] = cursorAdapter.list(cwd);
   assert.ok(session !== undefined);
   assert.equal(session.tool, 'cursor');
   assert.equal(session.path, path);
   const result = await cursorAdapter.read(session);
-  assert.deepEqual(result.messages.map(({ role, text }) => ({ role, text })), [
-    { role: 'user', text: 'Inspect the verified cursor transcript fixture.' },
-    { role: 'assistant', text: 'I will inspect the fixture.' },
-    { role: 'user', text: 'Check the follow-up turn.' },
-  ]);
+  assert.deepEqual(
+    result.messages.map(({ role, text }) => ({ role, text })),
+    [
+      { role: 'user', text: 'Inspect the verified cursor transcript fixture.' },
+      { role: 'assistant', text: 'I will inspect the fixture.' },
+      { role: 'user', text: 'Check the follow-up turn.' },
+    ]
+  );
   assert.equal(result.skipped, 2);
   assert.equal(result.unparseable, 0);
 });
