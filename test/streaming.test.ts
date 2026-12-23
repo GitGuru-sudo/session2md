@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile, open, appendFile, lstat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, open, appendFile, lstat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { claudeAdapter } from '../dist/adapters/claude.js';
 import { codexAdapter } from '../dist/adapters/codex.js';
 import { exportSession, exportSessions } from '../dist/index.js';
@@ -135,6 +136,53 @@ test('merged archive TOC links user messages across session sections', async () 
   assert.match(archive, /- \[Second\]\(#user-1\)\n- \[First\]\(#user-2\)/);
   assert.match(archive, /<a id=user-1><\/a>/);
   assert.match(archive, /<a id=user-2><\/a>/);
+});
+test('watch incrementally updates the newest session, skips unchanged files, switches sessions and cleans up', async () => {
+  const f = await fixture();
+  await writeFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Initial watch' } }) + '\n');
+  const cliPath = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+  const child = spawn(process.execPath, [cliPath, 'watch', '--from', 'claude', '--out', 'watch.md'], {
+    cwd: f.cwd,
+    env: process.env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  const waitFor = async (predicate: () => boolean | Promise<boolean>): Promise<void> => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      if (await predicate()) return;
+      if (child.exitCode !== null) throw new Error(`watch exited early: ${stderr}`);
+      await sleep(50);
+    }
+    throw new Error(`Timed out waiting for watch output. stdout=${stdout} stderr=${stderr}`);
+  };
+  try {
+    await waitFor(() => stdout.includes('Updated'));
+    const outputPath = join(f.cwd, 'watch.md');
+    const unchangedStat = await lstat(outputPath);
+    await sleep(900);
+    assert.equal((await lstat(outputPath)).mtimeMs, unchangedStat.mtimeMs);
+    await appendFile(f.path, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Appended update' } }) + '\n');
+    await waitFor(() => stdout.split('Updated').length >= 3);
+    assert.match(await readFile(outputPath, 'utf8'), /Appended update/);
+    const newerPath = join(f.path, '..', 'newer-session.jsonl');
+    await writeFile(newerPath, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Newer session' } }) + '\n');
+    const future = new Date(Date.now() + 5000);
+    await utimes(newerPath, future, future);
+    await waitFor(() => stdout.includes('Switched to newer session: newer-session.jsonl'));
+    assert.equal(stdout.trim().split(/\r?\n/).length, 3);
+    await waitFor(async () => (await readFile(outputPath, 'utf8')).includes('Newer session'));
+  } finally {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await new Promise<void>((resolveExit) => child.once('exit', () => resolveExit()));
+  }
+  if (process.platform !== 'win32')
+    await assert.rejects(lstat(join(f.cwd, 'watch.md.session2md.lock')), { code: 'ENOENT' });
+  const leftovers = (await import('node:fs/promises')).readdir(f.cwd);
+  assert.ok(!(await leftovers).some((name) => name.endsWith('.tmp')));
 });
 test('CLI exports a conversation larger than its 48 MB heap without buffering the transcript', async () => {
   const f = await fixture();

@@ -59,6 +59,7 @@ describe('parseArgs', () => {
   test('recognizes commands', () => {
     assert.strictEqual(parseArgs(['doctor']).command, 'doctor');
     assert.strictEqual(parseArgs(['install']).command, 'install');
+    assert.strictEqual(parseArgs(['watch']).command, 'watch');
     assert.deepStrictEqual(parseArgs(['cache', 'clear']).args, ['clear']);
     assert.deepStrictEqual(parseArgs(['completion', 'zsh']).args, ['zsh']);
   });
@@ -173,6 +174,18 @@ describe('CLI run', () => {
   test('unknown command exits 2', async () => {
     const code = await run(['node', 'cli', 'frobnicate']);
     assert.strictEqual(code, 2);
+  });
+
+  test('watch rejects --all with exit 2 and a clear message', async () => {
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => errors.push(args.map(String).join(' '));
+    try {
+      assert.equal(await run(['node', 'cli', 'watch', '--all']), 2);
+      assert.match(errors.join(' '), /watch does not support --all/);
+    } finally {
+      console.error = originalError;
+    }
   });
 
   test('--list with no sessions exits 3', async () => {

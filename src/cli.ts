@@ -21,6 +21,7 @@ import { hookLogPath, lastHookLogLines, logHookError } from './hook-log.js';
 import { sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
 import { sinceTimestamp } from './filters.js';
+import { watchSession } from './watch.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -101,6 +102,7 @@ Commands:
   completion <shell>   Print bash, zsh, or fish completions
   install              Install Claude /document and Codex /prompts:document
   install-hooks        Auto-save using Claude Stop/SessionEnd and Codex notify
+  watch                Continuously export the newest project session
 
 Flags:
   --from <tool>        ${SUPPORTED_FROM.join(', ')}
@@ -112,6 +114,7 @@ Flags:
   --copy               Copy the export to the system clipboard
   --format <format>    Write Markdown or structured JSON
   --toc                Add a Contents list with links to user messages
+  watch [--from] [--out] [--quiet] Watch the newest session for changes
   --list               List project sessions
   --mkdir              Create missing output directories
   --force              Replace an existing file without the session2md marker
@@ -265,6 +268,19 @@ export async function run(argv: string[]): Promise<number> {
 }
 
 async function dispatch(command: string, args: string[], config: ResolvedConfig): Promise<number> {
+  if (command === 'watch') {
+    if (config.all) throw new UsageError('watch does not support --all');
+    if (args.length > 0) throw new UsageError('watch does not accept positional arguments');
+    if (config.merge || config.stdout || config.format !== 'markdown' || config.copy || config.since !== undefined)
+      throw new UsageError('watch supports only --from, --out, and --quiet');
+    return await watchSession({
+      from: config.from,
+      cwd: process.cwd(),
+      out: config.out,
+      quiet: config.quiet,
+      explicitOut: config.explicitOut,
+    });
+  }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
     const sessions = await listIndexedSessions({
