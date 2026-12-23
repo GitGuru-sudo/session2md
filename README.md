@@ -2,7 +2,7 @@
 
 **Keep the conversation that built your code.**
 
-Export local **Claude Code** and **Codex CLI** sessions into readable Markdown ? with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
+Export local **Claude Code**, **Codex CLI**, and verified **Cursor** sessions into readable Markdown, with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
 [![CI](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml/badge.svg)](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/session2md.svg)](https://www.npmjs.com/package/session2md)
 [![license](https://img.shields.io/npm/l/session2md.svg)](LICENSE)
@@ -14,13 +14,16 @@ Export local **Claude Code** and **Codex CLI** sessions into readable Markdown ?
 
 ## Contents
 
+- [Why session2md?](#why-session2md)
 - [Install](#install)
 - [Quick start](#quick-start)
 - [What it produces](#what-it-produces)
 - [Choose what to save](#choose-what-to-save)
+- [Watch](#watch)
 - [Index, list, and search](#index-list-and-search)
 - [Privacy and file safety](#privacy-and-file-safety)
 - [Incremental exports](#incremental-exports)
+- [Table of contents](#table-of-contents)
 - [Configuration](#configuration)
 - [Supported tools](#supported-tools)
 - [Slash commands and automatic saves](#slash-commands-and-automatic-saves)
@@ -29,6 +32,9 @@ Export local **Claude Code** and **Codex CLI** sessions into readable Markdown ?
 
 ---
 
+## Why session2md?
+
+When a coding assistant hits a usage limit, session2md helps keep the local conversation history available for later reference. It preserves the work that led to a change, uses zero runtime dependencies, and reads and writes locally without network calls.
 ## Install
 
 Requires **Node.js 22.5 or newer**.
@@ -39,11 +45,12 @@ npm i -g session2md
 
 ## Quick start
 
-Run the command from the project whose conversation you want to save. Auto-detection picks the newest matching session.
+Run the command from the project whose conversation you want to save. Auto-detection picks the newest matching supported session.
 
 ```sh
 npx session2md                         # Run without a global install
-session2md                            # Latest project conversation → CONVERSATION.md
+session2md                            # Latest project conversation -> CONVERSATION.md
+session2md --from cursor              # Choose a verified Cursor session
 session2md --all                      # Every project session + a linked index
 session2md --all --merge --out day.md # One searchable Markdown archive
 ```
@@ -71,6 +78,15 @@ document
 Prose and tool calls appear together. Internal events, thinking blocks, and raw tool output stay out of the transcript, so the result reads like the conversation you'd want to keep:
 
 ```md
+---
+generator: session2md
+tool: "claude"
+date: "2026-06-01T12:34:56.000Z"
+cwd: "/work/example"
+branch: "main"
+messages: 2
+redacted: true
+---
 <!-- session2md -->
 
 ## User
@@ -92,24 +108,26 @@ Intentional whitespace inside message text — including code blocks — is pres
 | --- | --- |
 | `document` | Latest project session in `CONVERSATION.md` |
 | `session2md --from claude` | Latest Claude Code session |
+| `session2md --from codex` | Latest Codex CLI session |
+| `session2md --from cursor` | Latest verified Cursor session |
 | `session2md list --json` | Indexed exports as JSON, newest first |
-| `session2md search 'build error' --from claude` | Search indexed Markdown exports || `session2md --out notes/chat.md --mkdir` | Create missing parents and export |
+| `session2md search 'build error' --from claude` | Search indexed Markdown exports |
+| `session2md --since 7d --all` | Export sessions started in the last seven days |
+| `session2md --out notes/chat.md --mkdir` | Create missing parents and export |
 | `session2md --all` | Individual exports and `index.md` in `.session2md/exports/` |
 | `session2md --all --out notes --mkdir` | Individual exports and manifest in `notes/` |
 | `session2md --all --merge --out archive.md` | All project conversations in one file |
+| `session2md --stdout` | Print Markdown without writing an export or updating cache |
+| `session2md --copy` | Copy an export to the clipboard when available; otherwise warn and keep the file |
+| `session2md --format json --out conversation.json` | Write a redacted structured JSON session |
+| `session2md --toc` | Add links to user messages in the Markdown export |
 | `session2md --dry-run --json` | Preview without creating or modifying files |
-| `session2md --hook --quiet` | Save to `.session2md/last.md` for a manually configured hook |
 | `session2md doctor --json` | Tool detection, resolved configuration, Node version, cache path |
 | `session2md cache clear` | Clear cached export metadata |
 
-> **Notes**
-> - `--all --out <file>` requires `--merge`.
-> - A missing custom directory requires `--mkdir`; the default `.session2md/` directories are created automatically.
-> - Files in an existing archive have stable, collision-resistant names.
+`--since` also filters `list` and `search` by session start date. `--stdout` with `--all` requires `--merge`. A custom missing output parent requires `--mkdir`; default `.session2md/` directories are created automatically. Existing generated files are replaced; handwritten files require `--force`.
 
-Generated files begin with YAML frontmatter, followed immediately by the `<!-- session2md -->` marker. Re-exporting replaces generated files, including old marker-first exports. Handwritten files require `--force` before they can be replaced. Keep manual edits in a separate file.
-
-The date is the session start time; branch appears only inside a Git repository.
+Generated Markdown starts with YAML frontmatter, followed immediately by the `<!-- session2md -->` ownership marker. The date is the session start time; branch appears only inside a Git repository. Merged archives use one archive-level frontmatter block followed by session sections.
 
 ```md
 ---
@@ -124,17 +142,22 @@ redacted: true
 <!-- session2md -->
 
 ## User
+
 Please inspect the build.
 ```
 
-Merged archives use one archive-level frontmatter block, followed by the session sections.
+### Table of contents
 
+`--toc` adds a `Contents` list after the generated marker, with one link per user message. Titles are whitespace-collapsed, limited to 80 characters, and redacted before they are written. The option is off by default. Changing it forces a full export rebuild.
 ## Index, list, and search
 
 Running `session2md --all` maintains `.session2md/index.json` alongside the default exports. With `--all --out <directory>`, the index is written to `<directory>/index.json`. Entries record each session's tool, redacted title, cwd, start time, message count, source path and modification metadata, and export path. Unchanged sources (same modification time and size) are skipped; missing exports are recreated. A corrupt index is rebuilt with a warning.
 
-`session2md list` shows indexed sessions newest first; add `--json` for structured output. `session2md search <query>` performs a case-insensitive substring search in indexed Markdown exports and prints each file, line number, and snippet. Add `--from claude` or `--from codex` to filter either command. Search exits with code `3` when there are no matches. Run `--all` to refresh the index after new sessions are found.
+`session2md list` shows indexed sessions newest first; add `--json` for structured output. `session2md search <query>` performs a case-insensitive substring search in indexed Markdown exports and prints each file, line number, and snippet. Add `--from claude`, `--from codex`, or `--from cursor` to filter either command. Search exits with code `3` when there are no matches. Run `--all` to refresh the index after new sessions are found.
 
+## Watch
+
+`session2md watch` continuously exports only the newest session for the current project. Use `--from <tool>` to select a supported tool and `--out <path>` to choose the output file; the default is `CONVERSATION.md`. Source changes are debounced, and the incremental cache is reused. When a newer session starts, watch switches to it and prints one switch line. `--quiet` suppresses update lines. `watch --all` exits with code `2`; watch does not export all sessions.
 ## Privacy and file safety
 
 **Secret redaction is on by default**, including inside tool commands. It covers private keys, bearer tokens, JWTs, common provider credentials, and environment-style secret assignments. Pattern matching cannot catch every possible secret — review a transcript before sharing it. `--no-redact` preserves original values.
@@ -220,7 +243,7 @@ Results separate valid ignored records (`skippedLines`), malformed records (`unp
 
 ## Troubleshooting and development
 
-Use `session2md doctor`, then `session2md list --from claude` or `--from codex` to check indexed exports. Output directories must exist unless `--mkdir` is set.
+Use `session2md doctor`, then `session2md list --from claude`, `--from codex`, or `--from cursor` to check indexed exports. Output directories must exist unless `--mkdir` is set.
 **Exit codes**
 
 | Code | Meaning |

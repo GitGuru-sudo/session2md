@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile, lstat, symlink } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { installCommands, installHooks } from '../dist/install.js';
+import { SKILL_CONTENT } from '../dist/skill-content.js';
 import { runHook } from '../dist/hook.js';
 import {
   hookLogPath,
@@ -24,6 +25,10 @@ async function put(path: string, content: string): Promise<void> {
   await writeFile(path, content);
 }
 
+test('embedded install skill is byte-identical to the repository skill', async () => {
+  assert.equal(SKILL_CONTENT, await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8'));
+});
+
 test('slash commands use documented formats, respect homes, and install idempotently', async () => {
   const result = await installCommands();
   assert.equal(result.paths.length, 3);
@@ -35,9 +40,9 @@ test('slash commands use documented formats, respect homes, and install idempote
   assert.match(claude, /session2md --from claude/);
   assert.match(codex, /session2md --from codex/);
   assert.match(skill, /^---\nname: session2md\ndescription: .+\n---/);
-  assert.match(skill, /session2md list --json/);
+  assert.match(skill, /session2md list/);
   assert.match(skill, /session2md search/);
-  assert.match(skill, /--from claude.*--from codex/);
+  assert.match(skill, /--from claude.*--from codex.*--from cursor/);
   assert.equal(
     skill,
     await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
