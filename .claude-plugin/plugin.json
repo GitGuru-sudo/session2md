@@ -1,4 +1,17 @@
 {
   "name": "session2md",
-  "description": "Export, list, and search local sessions with session2md."
+  "version": "0.2.0",
+  "description": "Export, list, and search local AI coding sessions as Markdown.",
+  "author": {
+    "name": "GitGuru-sudo"
+  },
+  "repository": "https://github.com/GitGuru-sudo/session2md",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "markdown",
+    "session-export",
+    "cli"
+  ]
 }

@@ -1,5 +1,5 @@
 import { lstat, realpath, readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, extname, resolve } from 'node:path';
 import { errorCode, isWithin, streamLines, validateOutput } from './io.js';
 import type { ToolId } from './types.js';
 
@@ -118,6 +118,7 @@ export async function searchIndexedSessions(
       : await realpath(dirname(indexPath));
   const matches: SearchMatch[] = [];
   for (const session of sessions) {
+    if (extname(session.exportPath).toLowerCase() !== '.md') continue;
     if (from !== 'auto' && session.tool !== from) continue;
     let stat;
     try {

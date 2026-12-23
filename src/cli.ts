@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import {
   exportSession,
@@ -19,6 +20,8 @@ import { installCommands, installHooks } from './install.js';
 import { hookLogPath, lastHookLogLines, logHookError } from './hook-log.js';
 import { sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
+import { sinceTimestamp } from './filters.js';
+import { watchSession } from './watch.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -26,7 +29,7 @@ const VERSION = (
     version: string;
   }
 ).version;
-const VALUE_FLAGS = new Set(['from', 'out']);
+const VALUE_FLAGS = new Set(['from', 'out', 'since', 'format']);
 const BOOL_FLAGS = new Set([
   'all',
   'list',
@@ -43,6 +46,9 @@ const BOOL_FLAGS = new Set([
   'mkdir',
   'force',
   'hook',
+  'stdout',
+  'copy',
+  'toc',
 ]);
 const LONG_FLAGS = [
   'from',
@@ -62,6 +68,11 @@ const LONG_FLAGS = [
   'mkdir',
   'force',
   'hook',
+  'stdout',
+  'copy',
+  'since',
+  'format',
+  'toc',
 ];
 const COMMANDS = [
   'document',
@@ -91,12 +102,19 @@ Commands:
   completion <shell>   Print bash, zsh, or fish completions
   install              Install Claude /document and Codex /prompts:document
   install-hooks        Auto-save using Claude Stop/SessionEnd and Codex notify
+  watch                Continuously export the newest project session
 
 Flags:
   --from <tool>        ${SUPPORTED_FROM.join(', ')}
   --out <path>         Output file (default: ./CONVERSATION.md)
   --all                Export all project sessions with an index.md manifest
   --merge              With --all --out <file>, create one Markdown archive
+  --since <value>      Filter by 7d, 24h, 2w, or YYYY-MM-DD
+  --stdout             Print Markdown without writing or caching
+  --copy               Copy the export to the system clipboard
+  --format <format>    Write Markdown or structured JSON
+  --toc                Add a Contents list with links to user messages
+  watch [--from] [--out] [--quiet] Watch the newest session for changes
   --list               List project sessions
   --mkdir              Create missing output directories
   --force              Replace an existing file without the session2md marker
@@ -124,6 +142,29 @@ Claude Code and Codex are supported.
 No network calls, LLM calls, or telemetry.
 Secret redaction is enabled by default.
 `;
+
+export function copyToClipboard(
+  content: string,
+  commands: ReadonlyArray<readonly [string, readonly string[]]> = process.platform === 'win32'
+    ? [['clip', []]]
+    : process.platform === 'darwin'
+      ? [['pbcopy', []]]
+      : [
+          ['wl-copy', []],
+          ['xclip', ['-selection', 'clipboard']],
+          ['xsel', ['--clipboard', '--input']],
+        ]
+): boolean {
+  for (const [commandName, commandArgs] of commands) {
+    const result = spawnSync(commandName, [...commandArgs], {
+      input: content,
+      windowsHide: true,
+      timeout: 5000,
+    });
+    if (result.error === undefined && result.status === 0) return true;
+  }
+  return false;
+}
 
 export function parseArgs(argv: string[]): {
   command: string;
@@ -198,6 +239,21 @@ export async function run(argv: string[]): Promise<number> {
     debug ||= config.debug;
     if (config.merge && !config.all) throw new UsageError('--merge requires --all');
     if (config.list && config.all) throw new UsageError('Choose --list or --all');
+    if (config.format !== 'markdown' && config.format !== 'json')
+      throw new UsageError('--format must be markdown or json');
+    if (config.since !== undefined) {
+      sinceTimestamp(config.since);
+      if (parsed.command === 'document' && !config.all && !config.list)
+        throw new UsageError('--since requires --all, list, or search');
+    }
+    if (config.stdout && config.all && !config.merge)
+      throw new UsageError('--stdout with --all requires --merge');
+    if (config.stdout && config.format === 'json')
+      throw new UsageError('--stdout cannot be combined with --format json');
+    if (config.format === 'json' && config.merge)
+      throw new UsageError('--format json cannot be used with --merge');
+    if (config.copy && config.all && !config.merge)
+      throw new UsageError('--copy with --all requires --merge');
     return await dispatch(parsed.command, parsed.args, config);
   } catch (error) {
     if (config?.hook ?? hook) {
@@ -216,12 +272,32 @@ export async function run(argv: string[]): Promise<number> {
 }
 
 async function dispatch(command: string, args: string[], config: ResolvedConfig): Promise<number> {
+  if (command === 'watch') {
+    if (config.all) throw new UsageError('watch does not support --all');
+    if (args.length > 0) throw new UsageError('watch does not accept positional arguments');
+    if (
+      config.merge ||
+      config.stdout ||
+      config.format !== 'markdown' ||
+      config.copy ||
+      config.since !== undefined
+    )
+      throw new UsageError('watch supports only --from, --out, and --quiet');
+    return await watchSession({
+      from: config.from,
+      cwd: process.cwd(),
+      out: config.out,
+      quiet: config.quiet,
+      explicitOut: config.explicitOut,
+    });
+  }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
     const sessions = await listIndexedSessions({
       cwd: process.cwd(),
       out: config.out,
       from: config.from,
+      since: config.since,
     });
     if (config.json) console.log(JSON.stringify(sessions, null, 2));
     else if (!config.quiet) {
@@ -240,6 +316,7 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       cwd: process.cwd(),
       out: config.out,
       from: config.from,
+      since: config.since,
     });
     if (config.json) console.log(JSON.stringify(matches, null, 2));
     else if (matches.length === 0) console.error(`No matches for ${JSON.stringify(args[0])}`);
@@ -250,20 +327,32 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
   if (command === 'document') {
     if (args.length > 0) throw new UsageError(`Unexpected argument: ${args[0]}`);
     if (config.list) {
-      const sessions = await listSessions({ from: config.from });
+      const found = await listSessions({ from: config.from });
+      const sessions =
+        config.since === undefined
+          ? found
+          : found.filter(
+              (session) =>
+                (session.startedAt ?? session.mtimeMs) >= sinceTimestamp(config.since ?? '')
+            );
       if (config.json) console.log(JSON.stringify(sessions, null, 2));
       else if (!config.quiet)
         for (const session of sessions)
           console.log(`${session.tool}\t${session.path}\t${session.mtimeMs}`);
       return 0;
     }
-    const options = { ...config, redact: !config.noRedact };
+    const options = {
+      ...config,
+      redact: !config.noRedact,
+      dryRun: config.dryRun || config.stdout,
+    };
     const result = config.all ? await exportSessions(options) : await exportSession(options);
     const results: ExportResult[] = 'exports' in result ? result.exports : [result];
-    if (config.json) console.log(JSON.stringify(result, null, 2));
+    if (config.stdout) console.log(result.content ?? '');
+    else if (config.json) console.log(JSON.stringify(result, null, 2));
     else if (!config.quiet)
       console.log(`${config.dryRun ? '[dry-run] would write ' : ''}${result.outPath}`);
-    if (!config.quiet) {
+    if (!config.quiet && !config.stdout) {
       const unparseable = results.reduce((sum, item) => sum + item.unparseableLines, 0);
       if (unparseable > 0) console.error(`skipped ${unparseable} unparseable lines`);
       for (const warning of new Set(result.warnings)) console.error(`Warning: ${warning}`);
@@ -280,6 +369,11 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
           paths.push(result.outPath);
         await offerGitignore(process.cwd(), [...new Set(paths)]);
       }
+    }
+    if (config.copy) {
+      const content = result.content ?? (await readFile(result.outPath, 'utf8'));
+      if (!copyToClipboard(content))
+        console.error('Warning: no available clipboard command; export was still written.');
     }
     return 0;
   }

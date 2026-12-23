@@ -262,9 +262,20 @@ async function validateOutputPath(input: string, policy: OutputPolicy): Promise<
     if (policy.directory !== true && policy.force !== true) {
       const handle = await open(target, 'r').catch((error: unknown) => mapFsError(error, target));
       try {
-        const marker = Buffer.alloc(Buffer.byteLength(MARKER));
-        await handle.read(marker, 0, marker.length, 0);
-        if (marker.toString() !== MARKER)
+        const prefix = Buffer.alloc(64 * 1024);
+        const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
+        const text = prefix.toString('utf8', 0, bytesRead);
+        const frontmatterEnd = text.indexOf('\n---', 4);
+        const quote = String.fromCharCode(34);
+        const generated =
+          text.startsWith(`${MARKER}\n`) ||
+          (target.toLowerCase().endsWith('.json') &&
+            text.startsWith(`{\n  ${quote}generator${quote}: ${quote}session2md${quote},`)) ||
+          (text.startsWith('---\n') &&
+            frontmatterEnd !== -1 &&
+            (/^generator:\s*session2md\s*$/m.test(text.slice(4, frontmatterEnd)) ||
+              text.slice(frontmatterEnd + 4).startsWith(`\n${MARKER}\n`)));
+        if (!generated)
           throw new UsageError(
             `Refusing to overwrite an unmarked file: ${target}. Use --force to replace it.`
           );

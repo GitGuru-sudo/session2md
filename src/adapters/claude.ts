@@ -4,7 +4,7 @@ import { isDirectory, listJsonlFiles, readMessages } from '../io.js';
 import type { Adapter, Message, ToolId } from '../types.js';
 
 export const TOOL: ToolId = 'claude';
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 function claudeDir(): string {
   return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
 }

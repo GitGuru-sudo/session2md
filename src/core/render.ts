@@ -1,9 +1,15 @@
 import type { Message } from '../types.js';
 
-export function render(messages: Message[]): string {
+export function render(messages: Message[], userAnchorStart?: number): string {
   const blocks: string[] = ['<!-- session2md -->'];
+  let userAnchor = userAnchorStart ?? 0;
   for (const m of messages) {
-    if (m.text.length === 0 && (m.toolCalls?.length ?? 0) === 0) continue;
+    if (
+      m.text.length === 0 &&
+      (m.toolCalls?.length ?? 0) === 0 &&
+      !(userAnchorStart !== undefined && m.role === 'user')
+    )
+      continue;
     const parts = [`## ${m.role === 'user' ? 'User' : 'Assistant'}`];
     if (m.text.length > 0) parts.push(m.text);
     if (m.toolCalls !== undefined && m.toolCalls.length > 0) {
@@ -17,7 +23,9 @@ export function render(messages: Message[]): string {
       }
       parts.push(tools.join('\n'));
     }
-    blocks.push(parts.join('\n\n'));
+    const anchor =
+      userAnchorStart !== undefined && m.role === 'user' ? `<a id=user-${userAnchor++}></a>\n` : '';
+    blocks.push(`${anchor}${parts.join('\n\n')}`);
   }
   return blocks.join('\n\n') + '\n';
 }

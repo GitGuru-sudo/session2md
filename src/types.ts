@@ -47,6 +47,7 @@ export interface ExportResult {
   warnings: string[];
   tool: ToolId;
   session: SessionRef;
+  content?: string;
 }
 
 export interface ListSessionsOptions {
@@ -68,12 +69,17 @@ export interface ExportSessionOptions {
   /** Only the CLI may opt into paths outside cwd for an explicit --out. */
   explicitOut?: boolean;
   hook?: boolean;
+  since?: string;
+  stdout?: boolean;
+  format?: 'markdown' | 'json';
+  toc?: boolean;
 }
 
 export interface ExportAllResult {
   outPath: string;
   exports: ExportResult[];
   warnings: string[];
+  content?: string;
 }
 
 export interface ResolvedConfig {
@@ -92,5 +98,10 @@ export interface ResolvedConfig {
   mkdir: boolean;
   force: boolean;
   hook: boolean;
+  since?: string;
+  stdout: boolean;
+  copy: boolean;
+  format: 'markdown' | 'json';
+  toc: boolean;
   explicitOut?: boolean;
 }
