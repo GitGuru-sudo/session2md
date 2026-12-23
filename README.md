@@ -2,8 +2,7 @@
 
 **Keep the conversation that built your code.**
 
-Export local **Claude Code** and **Codex** sessions into readable Markdown — with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
-
+Export local **Claude Code** and **Codex CLI** sessions into readable Markdown ? with prose, user messages, and concise tool calls. No API keys. No network requests. No model calls.
 [![CI](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml/badge.svg)](https://github.com/GitGuru-sudo/session2md/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/session2md.svg)](https://www.npmjs.com/package/session2md)
 [![license](https://img.shields.io/npm/l/session2md.svg)](LICENSE)
@@ -19,9 +18,11 @@ Export local **Claude Code** and **Codex** sessions into readable Markdown — w
 - [Quick start](#quick-start)
 - [What it produces](#what-it-produces)
 - [Choose what to save](#choose-what-to-save)
+- [Index, list, and search](#index-list-and-search)
 - [Privacy and file safety](#privacy-and-file-safety)
 - [Incremental exports](#incremental-exports)
 - [Configuration](#configuration)
+- [Supported tools](#supported-tools)
 - [Slash commands and automatic saves](#slash-commands-and-automatic-saves)
 - [Programmatic API](#programmatic-api)
 - [Troubleshooting and development](#troubleshooting-and-development)
@@ -41,6 +42,7 @@ npm i -g session2md
 Run the command from the project whose conversation you want to save. Auto-detection picks the newest matching session.
 
 ```sh
+npx session2md                         # Run without a global install
 session2md                            # Latest project conversation → CONVERSATION.md
 session2md --all                      # Every project session + a linked index
 session2md --all --merge --out day.md # One searchable Markdown archive
@@ -90,9 +92,8 @@ Intentional whitespace inside message text — including code blocks — is pres
 | --- | --- |
 | `document` | Latest project session in `CONVERSATION.md` |
 | `session2md --from claude` | Latest Claude Code session |
-| `session2md --from codex` | Latest Codex session |
-| `session2md --list --json` | Project sessions as JSON |
-| `session2md --out notes/chat.md --mkdir` | Create missing parents and export |
+| `session2md list --json` | Indexed exports as JSON, newest first |
+| `session2md search 'build error' --from claude` | Search indexed Markdown exports || `session2md --out notes/chat.md --mkdir` | Create missing parents and export |
 | `session2md --all` | Individual exports and `index.md` in `.session2md/exports/` |
 | `session2md --all --out notes --mkdir` | Individual exports and manifest in `notes/` |
 | `session2md --all --merge --out archive.md` | All project conversations in one file |
@@ -108,7 +109,30 @@ Intentional whitespace inside message text — including code blocks — is pres
 
 Generated files begin with `<!-- session2md -->`. Re-exporting replaces a generated file. Handwritten files require `--force` before they can be replaced — copy manual edits to a separate file first.
 
-Each export includes YAML frontmatter with session metadata. Merged archives use one archive-level frontmatter block, followed by the session sections.
+Each generated file begins with the ownership marker, followed by YAML frontmatter. The date is the session start time; branch appears only inside a Git repository.
+
+```md
+<!-- session2md -->
+---
+tool: "claude"
+date: "2026-06-01T12:34:56.000Z"
+cwd: "/work/example"
+branch: "main"
+messages: 2
+redacted: true
+---
+
+## User
+Please inspect the build.
+```
+
+Merged archives use one archive-level frontmatter block, followed by the session sections.
+
+## Index, list, and search
+
+Running `session2md --all` maintains `.session2md/index.json` alongside the default exports. With `--all --out <directory>`, the index is written to `<directory>/index.json`. Entries record each session's tool, redacted title, cwd, start time, message count, source path and modification metadata, and export path. Unchanged sources (same modification time and size) are skipped; missing exports are recreated. A corrupt index is rebuilt with a warning.
+
+`session2md list` shows indexed sessions newest first; add `--json` for structured output. `session2md search <query>` performs a case-insensitive substring search in indexed Markdown exports and prints each file, line number, and snippet. Add `--from claude` or `--from codex` to filter either command. Search exits with code `3` when there are no matches. Run `--all` to refresh the index after new sessions are found.
 
 ## Privacy and file safety
 
@@ -152,15 +176,12 @@ Precedence: **CLI flags → `SESSION2MD_*` environment → project `.session2mdr
 
 All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_DRY_RUN`, `SESSION2MD_NO_CACHE`, and `SESSION2MD_NO_REDACT`. Boolean environment values accept `1`, `true`, `yes`, or `on`. Both `SESSION2MD_NO_CACHE` and `SESSION2MD_NOCACHE` work. `DEBUG=session2md` or `--debug` enables stack traces.
 
+### Supported tools
+
 | Tool | Status | Location override |
 | --- | --- | --- |
 | Claude Code | Supported | `CLAUDE_CONFIG_DIR` (default `~/.claude`) |
-<<<<<<< HEAD
-| Codex | Supported | `CODEX_HOME` (default `~/.codex`) |
-=======
-| Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) |
->>>>>>> 68a3435 (feat: limit adapter completions to verified formats)
-| Gemini CLI | Planned | `GEMINI_CLI_HOME` |
+| Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) || Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
 | Cursor | Planned | — |
 
@@ -173,16 +194,14 @@ session2md install-hooks --dry-run
 session2md install-hooks
 ```
 
-Use `--from claude` or `--from codex` to install for one tool. `install` writes Claude's `commands/document.md` and Codex's `prompts/document.md` under their configured homes. Invoke `/document` in Claude or `/prompts:document` in Codex after restarting the host. Codex custom prompts are deprecated in the current docs but remain the requested integration for this package. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work when model usage is exhausted.
+Use `--from claude` or `--from codex` to install for one tool. `install` writes Claude's `commands/document.md`, Codex's `prompts/document.md`, and the session2md skill under the Claude home. Invoke `/document` in Claude or `/prompts:document` in Codex after restarting the host. Codex custom prompts are deprecated. The slash command asks the running agent to execute the local CLI; direct `document` and automatic hooks also work without model usage.
 
-`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets the top-level Codex `notify` string array in `config.toml`. Claude uses the current documented exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing Claude handlers and other settings are preserved. An existing Codex notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment, preserving other keys and tables; it refuses ambiguous or unsupported notify syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal slash commands require `--force` to replace.
-
+`install-hooks` merges command handlers into Claude's `Stop` and `SessionEnd` settings and sets Codex's top-level `notify` string array in `config.toml`. Claude uses the exec form (`command` plus `args`), invoking Node directly without shell quoting or npm shims. Existing handlers and settings are preserved. An existing Codex notifier is retained and invoked with the original event payload. The installer edits only that TOML assignment and refuses ambiguous syntax before writing. Both installers are idempotent, reject symlink targets, and save a `.session2md.bak` copy before the first change to an existing file. Personal files require `--force` to replace.
 Hooks consume the event's working directory and save `.session2md/last.md` with caching enabled. They emit no output, always return 0, and log failures in the OS cache directory's `session2md/hook.log`. The log redacts secrets, caps each line, and rotates at 64 KB into one `hook.log.1` backup. Run `doctor` to inspect paths, readability, resolved settings, adapter versions, and the last ten hook log lines. Hook latency depends on session and disk size; startup and small incremental exports target 300 ms.
 
 To remove integration, delete the generated command files and remove only session2md's handlers/notify command from host settings. Review the `.session2md.bak` files if you need the original values.
 
-Formats verified against the [Claude command documentation](https://code.claude.com/docs/en/slash-commands), [Claude hooks reference](https://code.claude.com/docs/en/hooks), [Codex custom prompts](https://developers.openai.com/codex/custom-prompts/), and [Codex notifications](https://developers.openai.com/codex/config-advanced/#notifications). The installer itself makes no network requests.
-
+The installer itself makes no network requests.
 ## Programmatic API
 
 ```ts
@@ -199,8 +218,7 @@ Results separate valid ignored records (`skippedLines`), malformed records (`unp
 
 ## Troubleshooting and development
 
-Use `session2md doctor`, then `session2md --list --from claude` or `--from codex` to check discovery. Output directories must exist unless `--mkdir` is set.
-
+Use `session2md doctor`, then `session2md list --from claude` or `--from codex` to check indexed exports. Output directories must exist unless `--mkdir` is set.
 **Exit codes**
 
 | Code | Meaning |
