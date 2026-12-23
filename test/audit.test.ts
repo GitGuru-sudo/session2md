@@ -527,7 +527,7 @@ test('index skips missing exports during search and recreates them during --all'
 
 test('corrupt session index rebuilds with a warning', async () => {
   const f = await fixture();
-  const initial = await exportSessions({ cwd: f.cwd });
+  await exportSessions({ cwd: f.cwd });
   await writeFile(join(f.cwd, '.session2md', 'index.json'), '{bad json');
   const rebuilt = await exportSessions({ cwd: f.cwd });
   assert.match(rebuilt.warnings.join(' '), /Corrupt session index.*rebuilding/i);
@@ -864,7 +864,15 @@ test('doctor JSON and all completions include supported commands and safety flag
   const f = await fixture();
   const report = await cli(f.cwd, '--json', 'doctor');
   assert.equal(report.code, 0);
-  assert.equal((JSON.parse(report.stdout) as { tools: unknown[] }).tools.length, 5);
+  const tools = (JSON.parse(report.stdout) as { tools: { name: string; supported: boolean }[] }).tools;
+  assert.equal(tools.length, 5);
+  assert.deepEqual(
+    tools.filter((tool) => tool.supported).map((tool) => tool.name).sort(),
+    ['claude', 'codex']
+  );
+  const help = await cli(f.cwd, '--help');
+  assert.match(help.stdout, /auto, claude, codex/);
+  assert.doesNotMatch(help.stdout, /gemini|opencode|cursor/i);
   assert.equal((await cli(f.cwd, 'doctor', '--quiet')).stdout, '');
   for (const shell of ['bash', 'zsh', 'fish']) {
     const result = await cli(f.cwd, 'completion', shell);
@@ -873,6 +881,8 @@ test('doctor JSON and all completions include supported commands and safety flag
     assert.match(result.stdout, /merge/);
     assert.match(result.stdout, /force/);
     assert.match(result.stdout, /mkdir/);
+    assert.match(result.stdout, /auto claude codex/);
+    assert.doesNotMatch(result.stdout, /gemini|opencode|cursor/i);
   }
 });
 

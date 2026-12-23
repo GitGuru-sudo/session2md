@@ -155,7 +155,11 @@ All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_D
 | Tool | Status | Location override |
 | --- | --- | --- |
 | Claude Code | Supported | `CLAUDE_CONFIG_DIR` (default `~/.claude`) |
+<<<<<<< HEAD
 | Codex | Supported | `CODEX_HOME` (default `~/.codex`) |
+=======
+| Codex CLI | Supported | `CODEX_HOME` (default `~/.codex`) |
+>>>>>>> 68a3435 (feat: limit adapter completions to verified formats)
 | Gemini CLI | Planned | `GEMINI_CLI_HOME` |
 | OpenCode | Planned | `XDG_DATA_HOME` |
 | Cursor | Planned | — |

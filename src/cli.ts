@@ -64,6 +64,7 @@ const LONG_FLAGS = [
   'hook',
 ];
 const COMMANDS = ['document', 'list', 'search', 'doctor', 'cache', 'completion', 'install', 'install-hooks'];
+const SUPPORTED_FROM = ['auto', ...ADAPTERS.filter((adapter) => adapter.supported !== false).map((adapter) => adapter.name)];
 const HELP = `session2md — your coding conversations, saved as Markdown
 
 Usage: session2md [command] [flags]
@@ -80,7 +81,7 @@ Commands:
   install-hooks        Auto-save using Claude Stop/SessionEnd and Codex notify
 
 Flags:
-  --from <tool>        auto, claude, codex, gemini, opencode, cursor
+  --from <tool>        ${SUPPORTED_FROM.join(', ')}
   --out <path>         Output file (default: ./CONVERSATION.md)
   --all                Export all project sessions with an index.md manifest
   --merge              With --all --out <file>, create one Markdown archive
@@ -107,7 +108,7 @@ Examples:
   session2md --all --merge --out ./archive.md
   session2md --json doctor
 
-Claude Code and Codex are supported; other adapters are planned.
+Claude Code and Codex are supported.
 No network calls, LLM calls, or telemetry.
 Secret redaction is enabled by default.
 `;
@@ -344,13 +345,14 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
 }
 
 function completion(shell: string): string {
-  const words = [...COMMANDS, ...LONG_FLAGS.map((flag) => `--${flag}`), 'clear'];
+  const words = [...COMMANDS, ...LONG_FLAGS.map((flag) => `--${flag}`), ...SUPPORTED_FROM, 'clear'];
   if (shell === 'bash')
     return `_session2md() { COMPREPLY=( $(compgen -W '${words.join(' ')}' -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _session2md session2md document`;
   if (shell === 'zsh') return `#compdef session2md document\n_arguments '*: :(${words.join(' ')})'`;
   return ['session2md', 'document']
     .flatMap((bin) => [
       ...COMMANDS.map((cmd) => `complete -c ${bin} -f -a '${cmd}'`),
+      `complete -c ${bin} -f -a '${SUPPORTED_FROM.join(' ')}'`,
       ...LONG_FLAGS.map(
         (flag) => `complete -c ${bin} -l ${flag}${VALUE_FLAGS.has(flag) ? ' -r' : ''}`
       ),
