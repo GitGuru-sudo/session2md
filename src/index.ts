@@ -144,13 +144,14 @@ function frontmatter(
   redacted: boolean
 ): { text: string; countOffset: number } {
   const fields = [
+    'generator: session2md',
     `tool: ${JSON.stringify(tool)}`,
     `date: ${JSON.stringify(new Date(date).toISOString())}`,
     `cwd: ${JSON.stringify(cwd)}`,
   ];
   if (branch !== undefined) fields.push(`branch: ${JSON.stringify(branch)}`);
   fields.push(`messages: ${' '.repeat(MESSAGE_COUNT_WIDTH)}`, `redacted: ${redacted}`);
-  const text = `${MARKER}\n---\n${fields.join('\n')}\n---\n\n`;
+  const text = `---\n${fields.join('\n')}\n---\n${MARKER}\n\n`;
   return {
     text,
     countOffset: Buffer.byteLength(text.slice(0, text.indexOf('messages: ') + 10)),
@@ -557,7 +558,19 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         });
       }
     }
-    const manifest = `${MARKER}\n\n# Session archive\n\n${exports.map((result) => `- [${basename(result.outPath)}](${encodeURIComponent(basename(result.outPath))}) — ${result.messageCount} messages`).join('\n')}\n`;
+    const manifestHeader = frontmatter(
+      'archive',
+      exports[0]?.session.startedAt ?? exports[0]?.session.mtimeMs ?? Date.now(),
+      cwd,
+      currentBranch(cwd),
+      options.redact !== false
+    );
+    const manifestCountOffset = manifestHeader.text.indexOf('messages: ') + 10;
+    const manifestText =
+      manifestHeader.text.slice(0, manifestCountOffset) +
+      messageCountPatch(exports.reduce((total, item) => total + item.messageCount, 0)) +
+      manifestHeader.text.slice(manifestCountOffset + MESSAGE_COUNT_WIDTH);
+    const manifest = `${manifestText}# Session archive\n\n${exports.map((result) => `- [${basename(result.outPath)}](${encodeURIComponent(basename(result.outPath))}) — ${result.messageCount} messages`).join('\n')}\n`;
     if (options.dryRun !== true) {
       await writeFileAtomic(indexPath, manifest);
       await writeFileAtomic(

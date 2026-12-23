@@ -107,13 +107,13 @@ Intentional whitespace inside message text — including code blocks — is pres
 > - A missing custom directory requires `--mkdir`; the default `.session2md/` directories are created automatically.
 > - Files in an existing archive have stable, collision-resistant names.
 
-Generated files begin with `<!-- session2md -->`. Re-exporting replaces a generated file. Handwritten files require `--force` before they can be replaced — copy manual edits to a separate file first.
+Generated files begin with YAML frontmatter, followed immediately by the `<!-- session2md -->` marker. Re-exporting replaces generated files, including old marker-first exports. Handwritten files require `--force` before they can be replaced. Keep manual edits in a separate file.
 
-Each generated file begins with the ownership marker, followed by YAML frontmatter. The date is the session start time; branch appears only inside a Git repository.
+The date is the session start time; branch appears only inside a Git repository.
 
 ```md
-<!-- session2md -->
 ---
+generator: session2md
 tool: "claude"
 date: "2026-06-01T12:34:56.000Z"
 cwd: "/work/example"
@@ -121,6 +121,7 @@ branch: "main"
 messages: 2
 redacted: true
 ---
+<!-- session2md -->
 
 ## User
 Please inspect the build.

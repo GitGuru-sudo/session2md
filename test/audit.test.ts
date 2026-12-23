@@ -280,10 +280,10 @@ test('auto detection lists both tools once and exports the newest project sessio
   assert.equal(result.tool, 'codex');
   assert.equal(claude.mock.callCount(), 2);
   assert.equal(codex.mock.callCount(), 2);
-  assert.deepEqual(Object.values(adapterSchemaVersions()), [2, 2, 2, 2, 2]);
+  assert.deepEqual(Object.values(adapterSchemaVersions()), [3, 3, 3, 3, 3]);
 });
 
-test('single exports begin with the marker and include YAML session metadata', async () => {
+test('single exports begin with YAML frontmatter and include session metadata', async () => {
   const startedAt = '2025-02-03T04:05:06.000Z';
   const f = await fixture(
     JSON.stringify({
@@ -294,7 +294,8 @@ test('single exports begin with the marker and include YAML session metadata', a
   );
   await exportSession({ cwd: f.cwd });
   const markdown = await readFile(f.out, 'utf8');
-  assert.ok(markdown.startsWith(`${MARKER}\n---\n`));
+  assert.ok(markdown.startsWith('---\ngenerator: session2md\n'));
+  assert.ok(markdown.includes(`---\n${MARKER}\n\n`));
   assert.match(markdown, /tool: "claude"/);
   assert.match(markdown, new RegExp(`date: "${startedAt}"`));
   assert.ok(markdown.includes(`cwd: ${JSON.stringify(f.cwd)}`));
@@ -388,8 +389,15 @@ test('existing documents are protected, generated files re-export, and --force i
   await assert.rejects(exportSession({ cwd: f.cwd }), /unmarked file/);
   assert.equal(await readFile(f.out, 'utf8'), '# Handwritten\nKeep me');
   assert.equal((await cli(f.cwd, '--force', '--from', 'claude')).code, 0);
-  assert.ok((await readFile(f.out, 'utf8')).startsWith(MARKER));
+  assert.ok((await readFile(f.out, 'utf8')).startsWith('---\ngenerator: session2md\n'));
   await exportSession({ cwd: f.cwd });
+  await writeFile(f.out, `${MARKER}\n---\ntool: claude\n---\n\n## User\n\nold layout\n`);
+  assert.equal((await exportSession({ cwd: f.cwd })).cached, false);
+  assert.ok((await readFile(f.out, 'utf8')).startsWith('---\ngenerator: session2md\n'));
+  await writeFile(f.out, `---\ntool: claude\n---\n${MARKER}\n\n## User\n\nnew layout\n`);
+  assert.equal((await exportSession({ cwd: f.cwd })).cached, false);
+  assert.ok((await readFile(f.out, 'utf8')).startsWith('---\ngenerator: session2md\n'));
+  assert.equal((await exportSession({ cwd: f.cwd })).cached, true);
   assert.equal(
     (await readdir(f.cwd)).filter((name) => name.endsWith('.tmp') || name.endsWith('.lock')).length,
     0
@@ -469,7 +477,7 @@ test('all sessions produce stable filenames and a linked manifest; merge creates
   const result = await exportSessions({ cwd: f.cwd });
   assert.equal(result.exports.length, 2);
   const manifest = await readFile(join(result.outPath, 'index.md'), 'utf8');
-  assert.ok(manifest.startsWith(MARKER));
+  assert.ok(manifest.startsWith('---\ngenerator: session2md\n'));
   for (const item of result.exports)
     assert.ok(manifest.includes(item.outPath.split(sep).at(-1) ?? 'missing'));
   assert.deepEqual(
@@ -481,6 +489,7 @@ test('all sessions produce stable filenames and a linked manifest; merge creates
   await assert.rejects(exportSessions({ cwd: f.cwd, out: 'new-dir' }), /Use --mkdir/);
   const merged = await exportSessions({ cwd: f.cwd, out: 'archive.md', merge: true });
   const text = await readFile(merged.outPath, 'utf8');
+  assert.ok(text.startsWith('---\ngenerator: session2md\n'));
   assert.ok(text.includes('another session'));
   assert.ok(text.includes('hello'));
   assert.equal((text.match(/<!-- session2md -->/g) ?? []).length, 1);
@@ -638,6 +647,20 @@ test('cache validates data, serializes concurrent upserts, misses stale metadata
   const response = await cli(f.cwd, 'cache', 'clear', '--json');
   assert.equal(response.code, 0);
   assert.equal((JSON.parse(response.stdout) as { cleared: boolean }).cleared, true);
+});
+
+test('old adapter cache schema triggers a full export rebuild', async () => {
+  const f = await fixture();
+  await exportSession({ cwd: f.cwd });
+  const cache = new SessionCache();
+  const entries = JSON.parse(await readFile(cache.file, 'utf8')) as Array<{
+    schemaVersion: number;
+  }>;
+  entries[0].schemaVersion = 2;
+  await writeFile(cache.file, JSON.stringify(entries));
+  const rebuilt = await exportSession({ cwd: f.cwd });
+  assert.equal(rebuilt.cached, false);
+  assert.equal((await cache.find(f.path, f.out))?.schemaVersion, 3);
 });
 
 test('concurrent cache writers preserve every entry across repeated lock creation and removal', async () => {
@@ -852,7 +875,11 @@ test('hook exports use the internal directory, suppress fatal errors, and reject
   const f = await fixture();
   const result = await cli(f.cwd, '--hook', '--from', 'claude', '--json');
   assert.equal(result.code, 0);
-  assert.ok((await readFile(join(f.cwd, '.session2md', 'last.md'), 'utf8')).startsWith(MARKER));
+  assert.ok(
+    (await readFile(join(f.cwd, '.session2md', 'last.md'), 'utf8')).startsWith(
+      '---\ngenerator: session2md\n'
+    )
+  );
   const outside = await isolatedTemp(join(tmpdir(), 's2m-hook-outside-'));
   const rejected = await cli(f.cwd, '--hook', '--out', join(outside, 'chat.md'));
   assert.equal(rejected.code, 0);

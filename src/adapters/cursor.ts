@@ -5,7 +5,7 @@ import { UnsupportedFormatError } from '../errors.js';
 import type { Adapter, ReadResult, SessionRef, ToolId } from '../types.js';
 
 export const TOOL: ToolId = 'cursor';
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 
 function cursorDir(): string {
   return join(homedir(), '.cursor');

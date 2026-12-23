@@ -7,7 +7,7 @@ description: Export, list, and search local AI coding sessions as Markdown with 
 
 # session2md
 
-Use the locally installed session2md CLI to export coding-agent sessions. It reads local session files and makes no network or LLM calls. Redaction is on by default; do not disable it unless the user explicitly asks.
+Use the locally installed session2md CLI to export coding-agent sessions. It reads local session files and makes no network or LLM calls. Exports begin with YAML frontmatter, followed immediately by the \`<!-- session2md -->\` ownership marker. Redaction is on by default; do not disable it unless the user explicitly asks.
 
 ## Export
 

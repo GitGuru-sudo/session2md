@@ -12,7 +12,7 @@ import {
 import type { Adapter, Message, ToolId } from '../types.js';
 
 export const TOOL: ToolId = 'codex';
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 function sessionsRoot(): string {
   return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 }

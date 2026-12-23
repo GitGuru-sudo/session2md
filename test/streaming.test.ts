@@ -25,10 +25,10 @@ async function fixture(): Promise<{ cwd: string; path: string; ref: SessionRef }
 }
 
 function exportedBody(markdown: string): string {
-  const end = markdown.indexOf('\n---\n\n');
-  assert.ok(markdown.startsWith('<!-- session2md -->\n---\n'));
-  assert.notEqual(end, -1);
-  return markdown.slice(end + '\n---\n\n'.length);
+  const start = markdown.indexOf('\n<!-- session2md -->\n\n');
+  assert.ok(markdown.startsWith('---\ngenerator: session2md\n'));
+  assert.notEqual(start, -1);
+  return markdown.slice(start + '\n<!-- session2md -->\n\n'.length);
 }
 
 test('Markdown snapshot preserves prose, code whitespace, paths, and concise tool calls', async () => {
