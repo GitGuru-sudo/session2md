@@ -934,6 +934,16 @@ test('CLI version follows installed package metadata after a release version bum
   assert.equal(result.stdout.trim(), '9.8.7');
 });
 
+test('Claude plugin version matches the package version', async () => {
+  const packageJson = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8')
+  ) as { version: string };
+  const pluginJson = JSON.parse(
+    await readFile(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')
+  ) as { version: string };
+  assert.equal(pluginJson.version, packageJson.version);
+});
+
 test('entrypoint works through an npm-style symlink and importing another cli.js has no side effects', async (t) => {
   const f = await fixture();
   const { version } = JSON.parse(
