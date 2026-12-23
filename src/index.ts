@@ -1,7 +1,6 @@
 import { basename, extname, join, resolve } from 'node:path';
 import { lstat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { redactPatterns } from './core/redact.js';
 import { normalizeMessages } from './core/normalize.js';
@@ -14,6 +13,7 @@ import {
   UnsupportedFormatError,
 } from './errors.js';
 import {
+  errorCode,
   MARKER,
   isWithin,
   isDirectory,
@@ -25,6 +25,13 @@ import {
 } from './io.js';
 import { SessionCache, hash, hashFile, tailHash } from './cache.js';
 import { withFileLock } from './lock.js';
+import {
+  readExportMetadata,
+  readSessionIndex,
+  sessionIndexPath,
+  searchIndexedSessions,
+} from './session-index.js';
+import type { IndexedSession, SearchMatch } from './session-index.js';
 import type {
   Adapter,
   ExportAllResult,
@@ -127,6 +134,43 @@ function gitWarnings(cwd: string, outPath: string): string[] {
     : [];
 }
 
+const MESSAGE_COUNT_WIDTH = 20;
+
+function frontmatter(
+  tool: string,
+  date: number,
+  cwd: string,
+  branch: string | undefined,
+  redacted: boolean
+): { text: string; countOffset: number } {
+  const fields = [
+    `tool: ${JSON.stringify(tool)}`,
+    `date: ${JSON.stringify(new Date(date).toISOString())}`,
+    `cwd: ${JSON.stringify(cwd)}`,
+  ];
+  if (branch !== undefined) fields.push(`branch: ${JSON.stringify(branch)}`);
+  fields.push(`messages: ${' '.repeat(MESSAGE_COUNT_WIDTH)}`, `redacted: ${redacted}`);
+  const text = `${MARKER}\n---\n${fields.join('\n')}\n---\n\n`;
+  return {
+    text,
+    countOffset: Buffer.byteLength(text.slice(0, text.indexOf('messages: ') + 10)),
+  };
+}
+
+function currentBranch(cwd: string): string | undefined {
+  const result = spawnSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 2000,
+  });
+  return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+function messageCountPatch(count: number): string {
+  const value = String(count);
+  return `${value}${' '.repeat(Math.max(0, MESSAGE_COUNT_WIDTH - value.length))}`;
+}
+
 async function exportRef(
   adapter: Adapter,
   session: SessionRef,
@@ -178,19 +222,25 @@ async function exportRef(
     let redactedCount = entry?.redactedCount ?? 0;
     let lastMessageHash = entry?.lastMessageHash;
     let writer: Awaited<ReturnType<typeof atomicWriter>> | undefined;
-    const digest = createHash('sha256');
+    let countOffset = 0;
+    let startTime: number | undefined;
     const begin = async (): Promise<void> => {
       if (writer !== undefined || options.dryRun === true) return;
       writer = await atomicWriter(outPath);
       if (entry === null) {
-        const header = `${MARKER}\n`;
-        await writer.write(header);
-        digest.update(header);
+        const header = frontmatter(
+          adapter.name,
+          startTime ?? session.startedAt ?? session.mtimeMs,
+          session.cwd ?? cwd,
+          currentBranch(session.cwd ?? cwd),
+          redact
+        );
+        countOffset = header.countOffset;
+        await writer.write(header.text);
       } else {
         for await (const chunk of createReadStream(outPath)) {
           const buffer = chunk as Buffer;
           await writer.write(buffer);
-          digest.update(buffer);
         }
       }
     };
@@ -203,19 +253,23 @@ async function exportRef(
           ? normalized.slice(1)
           : normalized;
       if (messages.length === 0) return;
+      if (entry === null && startTime === undefined)
+        startTime = messages.find(
+          (message) => message.ts !== undefined && Number.isFinite(message.ts)
+        )?.ts;
       messageCount += messages.length;
       lastMessageHash = messageHash(messages[messages.length - 1]);
       await begin();
-      const markdown = '\n' + render(messages).slice(MARKER.length + 2);
+      const markdown =
+        (entry === null && messageCount === messages.length ? '' : '\n') +
+        render(messages).slice(MARKER.length + 2);
       if (writer !== undefined) {
         await writer.write(markdown);
-        digest.update(markdown);
       }
     };
     let result;
     let outHash = entry?.outHash;
     try {
-      if (entry === null) await begin();
       result = await adapter
         .read(session, entry?.offset ?? 0, consume)
         .catch((error: unknown) => mapFsError(error, session.path));
@@ -225,9 +279,20 @@ async function exportRef(
         throw new CorruptSessionError(
           `No readable conversation messages in ${session.path}; ${result.unparseable} unparseable lines`
         );
+      if (entry === null && writer === undefined) await begin();
       if (writer !== undefined) {
+        if (entry !== null) {
+          countOffset = frontmatter(
+            adapter.name,
+            session.startedAt ?? session.mtimeMs,
+            session.cwd ?? cwd,
+            currentBranch(session.cwd ?? cwd),
+            redact
+          ).countOffset;
+        }
+        await writer.patch(countOffset, messageCountPatch(messageCount));
         await writer.commit();
-        outHash = digest.digest('hex');
+        outHash = await hashFile(outPath);
       }
     } finally {
       await writer?.abort();
@@ -300,17 +365,22 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
       await validateOutput(outPath, { ...options, cwd });
       const exports: ExportResult[] = [];
       const writer = options.dryRun === true ? undefined : await atomicWriter(outPath);
+      const header = frontmatter(
+        'archive',
+        sessions[0]?.session.mtimeMs ?? Date.now(),
+        cwd,
+        currentBranch(cwd),
+        options.redact !== false
+      );
+      let headerWritten = false;
       try {
-        await writer?.write(`${MARKER}\n\n# Session archive\n`);
         for (const { adapter, session } of sessions) {
           if (samePath(session.path, outPath))
             throw new UsageError('Output cannot replace the source session');
-          await writer?.write(
-            `\n## ${adapter.name}: ${basename(session.path).replace(/[\r\n]/g, ' ')}\n`
-          );
           let messageCount = 0;
           let redactedCount = 0;
           let lastMessageHash: string | undefined;
+          let sectionWritten = false;
           const consume = async (batch: Message[]): Promise<void> => {
             const redacted = redactMessages(batch, options.redact !== false);
             redactedCount += redacted.count;
@@ -322,6 +392,24 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
                 ? normalized.slice(1)
                 : normalized;
             if (messages.length === 0) return;
+            if (!headerWritten) {
+              const sessionHeader = frontmatter(
+                'archive',
+                messages.find((message) => message.ts !== undefined && Number.isFinite(message.ts))
+                  ?.ts ?? session.mtimeMs,
+                cwd,
+                currentBranch(cwd),
+                options.redact !== false
+              );
+              await writer?.write(`${sessionHeader.text}# Session archive\n`);
+              headerWritten = true;
+            }
+            if (!sectionWritten) {
+              await writer?.write(
+                `\n## ${adapter.name}: ${basename(session.path).replace(/[\r\n]/g, ' ')}\n`
+              );
+              sectionWritten = true;
+            }
             messageCount += messages.length;
             lastMessageHash = fingerprint(messages[messages.length - 1]);
             await writer?.write('\n' + render(messages).slice(MARKER.length + 2));
@@ -330,6 +418,10 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
             .read(session, 0, consume)
             .catch((error: unknown) => mapFsError(error, session.path));
           await consume(result.messages);
+          if (!sectionWritten && !headerWritten) {
+            await writer?.write(`${header.text}# Session archive\n`);
+            headerWritten = true;
+          }
           if (messageCount === 0 && result.unparseable > 0)
             throw new CorruptSessionError(`No readable conversation messages in ${session.path}`);
           exports.push({
@@ -344,6 +436,8 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
             warnings: [],
           });
         }
+        const totalMessages = exports.reduce((total, item) => total + item.messageCount, 0);
+        await writer?.patch(header.countOffset, messageCountPatch(totalMessages));
         await writer?.commit();
       } finally {
         await writer?.abort();
@@ -369,6 +463,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     cwd,
     mkdir: options.mkdir === true || options.out === undefined,
   });
+  const sessionIndexFile = sessionIndexPath(cwd, options.out);
   const action = async (): Promise<ExportAllResult> => {
     await validateOutput(indexPath, {
       ...options,
@@ -383,6 +478,21 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         `${adapter.name}-${basename(session.path, '.jsonl').replace(/[^a-zA-Z0-9_-]/g, '-')}-${hash(session.path).slice(0, 10)}.md`
       ),
     }));
+    await validateOutput(sessionIndexFile, {
+      ...options,
+      cwd,
+      force: true,
+      mkdir: options.mkdir === true || options.out === undefined,
+    });
+    const existingIndex = await readSessionIndex(
+      sessionIndexFile,
+      cwd,
+      options.explicitOut === true
+    );
+    const previous = new Map(existingIndex.sessions.map((entry) => [entry.id, entry]));
+    const warnings = existingIndex.corrupt
+      ? [`Corrupt session index at ${sessionIndexFile}; rebuilding it.`]
+      : [];
     // Preflight the entire archive before replacing any existing document.
     for (const target of targets)
       await validateOutput(target.out, {
@@ -391,18 +501,104 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         mkdir: options.mkdir === true || options.out === undefined,
       });
     const exports: ExportResult[] = [];
-    for (const target of targets)
-      exports.push(
-        await exportRef(target.adapter, target.session, {
-          ...options,
-          cwd,
-          out: target.out,
-          mkdir: options.mkdir === true || options.out === undefined,
-        })
-      );
+    const indexEntries: IndexedSession[] = [];
+    for (const target of targets) {
+      const id = hash(`${target.adapter.name}\0${target.session.path}`);
+      const previousEntry = previous.get(id);
+      let exportExists = false;
+      try {
+        const stat = await lstat(target.out);
+        exportExists = stat.isFile() && !stat.isSymbolicLink();
+      } catch (error) {
+        if (errorCode(error) !== 'ENOENT') throw error;
+      }
+      const unchanged =
+        previousEntry !== undefined &&
+        previousEntry.mtime === target.session.mtimeMs &&
+        previousEntry.size === target.session.size &&
+        previousEntry.exportPath === target.out &&
+        exportExists;
+      const result = unchanged
+        ? {
+            outPath: target.out,
+            messageCount: previousEntry.messageCount,
+            skippedLines: 0,
+            unparseableLines: 0,
+            redactedCount: 0,
+            cached: true,
+            warnings: [],
+            tool: target.adapter.name,
+            session: target.session,
+          }
+        : await exportRef(target.adapter, target.session, {
+            ...options,
+            cwd,
+            out: target.out,
+            mkdir: options.mkdir === true || options.out === undefined,
+          });
+      exports.push(result);
+      if (options.dryRun !== true) {
+        const metadata = unchanged
+          ? { title: previousEntry.title, startedAt: previousEntry.startedAt }
+          : await readExportMetadata(target.out);
+        indexEntries.push({
+          id,
+          tool: target.adapter.name,
+          title: metadata.title,
+          cwd: target.session.cwd ?? cwd,
+          startedAt:
+            metadata.startedAt ??
+            new Date(target.session.startedAt ?? target.session.mtimeMs).toISOString(),
+          messageCount: result.messageCount,
+          sourcePath: target.session.path,
+          mtime: target.session.mtimeMs,
+          size: target.session.size,
+          exportPath: target.out,
+        });
+      }
+    }
     const manifest = `${MARKER}\n\n# Session archive\n\n${exports.map((result) => `- [${basename(result.outPath)}](${encodeURIComponent(basename(result.outPath))}) — ${result.messageCount} messages`).join('\n')}\n`;
-    if (options.dryRun !== true) await writeFileAtomic(indexPath, manifest);
-    return { outPath, exports, warnings: exports.flatMap((result) => result.warnings) };
+    if (options.dryRun !== true) {
+      await writeFileAtomic(indexPath, manifest);
+      await writeFileAtomic(
+        sessionIndexFile,
+        JSON.stringify({ version: 1, sessions: indexEntries }, null, 2) + '\n'
+      );
+    }
+    return {
+      outPath,
+      exports,
+      warnings: [...warnings, ...exports.flatMap((result) => result.warnings)],
+    };
   };
   return options.dryRun === true ? action() : withFileLock(`${indexPath}.session2md.lock`, action);
+}
+
+export async function listIndexedSessions(
+  options: {
+    cwd?: string;
+    out?: string;
+    from?: ToolId | 'auto';
+  } = {}
+): Promise<IndexedSession[]> {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const path = sessionIndexPath(cwd, options.out);
+  const index = await readSessionIndex(path, cwd, options.out !== undefined);
+  return index.sessions
+    .filter(
+      (session) =>
+        options.from === undefined || options.from === 'auto' || session.tool === options.from
+    )
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+}
+
+export async function searchSessions(
+  query: string,
+  options: { cwd?: string; out?: string; from?: ToolId | 'auto' } = {}
+): Promise<SearchMatch[]> {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const path = sessionIndexPath(cwd, options.out);
+  const index = await readSessionIndex(path, cwd, options.out !== undefined);
+  const matches = await searchIndexedSessions(index.sessions, query, options.from, path);
+  return matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

@@ -10,6 +10,7 @@ import {
   symlink,
   utimes,
   cp,
+  unlink,
 } from 'node:fs/promises';
 import { join, dirname, sep } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -21,6 +22,8 @@ import {
   exportSession,
   exportSessions,
   listSessions,
+  listIndexedSessions,
+  searchSessions,
   adapterSchemaVersions,
 } from '../dist/index.js';
 import { claudeAdapter } from '../dist/adapters/claude.js';
@@ -277,7 +280,28 @@ test('auto detection lists both tools once and exports the newest project sessio
   assert.equal(result.tool, 'codex');
   assert.equal(claude.mock.callCount(), 2);
   assert.equal(codex.mock.callCount(), 2);
-  assert.deepEqual(Object.values(adapterSchemaVersions()), [1, 1, 1, 1, 1]);
+  assert.deepEqual(Object.values(adapterSchemaVersions()), [2, 2, 2, 2, 2]);
+});
+
+test('single exports begin with the marker and include YAML session metadata', async () => {
+  const startedAt = '2025-02-03T04:05:06.000Z';
+  const f = await fixture(
+    JSON.stringify({
+      type: 'user',
+      timestamp: startedAt,
+      message: { role: 'user', content: 'hello' },
+    }) + '\n'
+  );
+  await exportSession({ cwd: f.cwd });
+  const markdown = await readFile(f.out, 'utf8');
+  assert.ok(markdown.startsWith(`${MARKER}\n---\n`));
+  assert.match(markdown, /tool: "claude"/);
+  assert.match(markdown, new RegExp(`date: "${startedAt}"`));
+  assert.ok(markdown.includes(`cwd: ${JSON.stringify(f.cwd)}`));
+  assert.match(markdown, /messages: 1\s*\n/);
+  assert.match(markdown, /redacted: true/);
+  assert.doesNotMatch(markdown, /branch:/);
+  assert.ok(markdown.endsWith('## User\n\nhello\n'));
 });
 
 test('default export uses CONVERSATION.md and separately counts redactions and malformed lines', async () => {
@@ -460,9 +484,54 @@ test('all sessions produce stable filenames and a linked manifest; merge creates
   assert.ok(text.includes('another session'));
   assert.ok(text.includes('hello'));
   assert.equal((text.match(/<!-- session2md -->/g) ?? []).length, 1);
+  assert.match(text, /tool: "archive"/);
+  assert.match(text, /messages: 3\s*\n/);
   const response = await cli(f.cwd, '--all', '--json');
   assert.equal(response.code, 0);
   assert.equal((JSON.parse(response.stdout) as { exports: unknown[] }).exports.length, 2);
+});
+
+test('indexed exports skip unchanged sources and list/search indexed Markdown', async () => {
+  const f = await fixture(user('  Find   this phrase  ') + assistant('response text'));
+  const initial = await exportSessions({ cwd: f.cwd });
+  assert.equal(initial.exports[0].cached, false);
+  const indexed = await listIndexedSessions({ cwd: f.cwd });
+  assert.equal(indexed.length, 1);
+  assert.equal(indexed[0].title, 'Find this phrase');
+  assert.equal(indexed[0].messageCount, 2);
+  assert.ok(indexed[0].startedAt.length > 0);
+  assert.equal((await exportSessions({ cwd: f.cwd })).exports[0].cached, true);
+  const matches = await searchSessions('RESPONSE TEXT', { cwd: f.cwd });
+  assert.equal(matches.length, 1);
+  assert.match(matches[0].snippet, /response text/i);
+  assert.ok(matches[0].line > 0);
+  const searchCli = await cli(f.cwd, 'search', 'response text', '--json');
+  assert.equal(searchCli.code, 0);
+  assert.equal(JSON.parse(searchCli.stdout).length, 1);
+  const noMatch = await cli(f.cwd, 'search', 'not present');
+  assert.equal(noMatch.code, 3);
+  const listCli = await cli(f.cwd, 'list', '--json');
+  assert.equal(listCli.code, 0);
+  assert.equal(JSON.parse(listCli.stdout).length, 1);
+});
+
+test('index skips missing exports during search and recreates them during --all', async () => {
+  const f = await fixture();
+  const initial = await exportSessions({ cwd: f.cwd });
+  await unlink(initial.exports[0].outPath);
+  assert.deepEqual(await searchSessions('hello', { cwd: f.cwd }), []);
+  const rebuilt = await exportSessions({ cwd: f.cwd });
+  assert.equal(rebuilt.exports[0].cached, false);
+  assert.match(await readFile(rebuilt.exports[0].outPath, 'utf8'), /hello/);
+});
+
+test('corrupt session index rebuilds with a warning', async () => {
+  const f = await fixture();
+  await exportSessions({ cwd: f.cwd });
+  await writeFile(join(f.cwd, '.session2md', 'index.json'), '{bad json');
+  const rebuilt = await exportSessions({ cwd: f.cwd });
+  assert.match(rebuilt.warnings.join(' '), /Corrupt session index.*rebuilding/i);
+  assert.equal((await listIndexedSessions({ cwd: f.cwd })).length, 1);
 });
 
 test('all dry-run is read-only; preflight prevents partial overwrite of existing documents', async () => {
@@ -795,7 +864,19 @@ test('doctor JSON and all completions include supported commands and safety flag
   const f = await fixture();
   const report = await cli(f.cwd, '--json', 'doctor');
   assert.equal(report.code, 0);
-  assert.equal((JSON.parse(report.stdout) as { tools: unknown[] }).tools.length, 5);
+  const tools = (JSON.parse(report.stdout) as { tools: { name: string; supported: boolean }[] })
+    .tools;
+  assert.equal(tools.length, 5);
+  assert.deepEqual(
+    tools
+      .filter((tool) => tool.supported)
+      .map((tool) => tool.name)
+      .sort(),
+    ['claude', 'codex']
+  );
+  const help = await cli(f.cwd, '--help');
+  assert.match(help.stdout, /auto, claude, codex/);
+  assert.doesNotMatch(help.stdout, /gemini|opencode|cursor/i);
   assert.equal((await cli(f.cwd, 'doctor', '--quiet')).stdout, '');
   for (const shell of ['bash', 'zsh', 'fish']) {
     const result = await cli(f.cwd, 'completion', shell);
@@ -804,6 +885,8 @@ test('doctor JSON and all completions include supported commands and safety flag
     assert.match(result.stdout, /merge/);
     assert.match(result.stdout, /force/);
     assert.match(result.stdout, /mkdir/);
+    assert.match(result.stdout, /auto claude codex/);
+    assert.doesNotMatch(result.stdout, /gemini|opencode|cursor/i);
   }
 });
 

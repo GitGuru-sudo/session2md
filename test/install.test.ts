@@ -26,24 +26,37 @@ async function put(path: string, content: string): Promise<void> {
 
 test('slash commands use documented formats, respect homes, and install idempotently', async () => {
   const result = await installCommands();
-  assert.equal(result.paths.length, 2);
+  assert.equal(result.paths.length, 3);
   const claude = await readFile(result.paths[0], 'utf8');
   const codex = await readFile(result.paths[1], 'utf8');
+  const skill = await readFile(result.paths[2], 'utf8');
   assert.match(claude, /^---\ndescription:/);
   assert.match(claude, /disable-model-invocation: true/);
   assert.match(claude, /session2md --from claude/);
   assert.match(codex, /session2md --from codex/);
+  assert.match(skill, /^---\nname: session2md\ndescription: .+\n---/);
+  assert.match(skill, /session2md list --json/);
+  assert.match(skill, /session2md search/);
+  assert.match(skill, /--from claude.*--from codex/);
+  assert.equal(
+    skill,
+    await readFile(new URL('../skills/session2md/SKILL.md', import.meta.url), 'utf8')
+  );
   assert.match(result.warnings[0], /deprecated/);
   assert.deepEqual((await installCommands()).changed, []);
   await writeFile(result.paths[0], 'my personal command');
   await assert.rejects(installCommands(), /Refusing to replace/);
   await installCommands({ from: 'claude', force: true });
   assert.equal(await readFile(`${result.paths[0]}.session2md.bak`, 'utf8'), 'my personal command');
+  await writeFile(result.paths[2], 'my personal skill');
+  await assert.rejects(installCommands({ from: 'claude' }), /Refusing to replace your skill/);
+  await installCommands({ from: 'claude', force: true });
+  assert.equal(await readFile(`${result.paths[2]}.session2md.bak`, 'utf8'), 'my personal skill');
   await assert.rejects(installCommands({ from: 'cursor' }), /supports/);
 });
 
 test('all installer dry runs leave nonexistent directories untouched', async () => {
-  assert.equal((await installCommands({ dryRun: true })).changed.length, 2);
+  assert.equal((await installCommands({ dryRun: true })).changed.length, 3);
   assert.equal((await installHooks({ dryRun: true })).changed.length, 2);
   await assert.rejects(lstat(claudeHome()), { code: 'ENOENT' });
   await assert.rejects(lstat(codexHome()), { code: 'ENOENT' });
@@ -142,6 +155,23 @@ test('installers reject directories and symlink targets', async (t) => {
     throw error;
   }
   await assert.rejects(installHooks({ from: 'codex' }), /non-regular/);
+});
+
+test('install rejects a symlinked skill directory', async (t) => {
+  const target = join(codexHome(), 'linked-skills');
+  await mkdir(target, { recursive: true });
+  await mkdir(claudeHome(), { recursive: true });
+  try {
+    await symlink(target, join(claudeHome(), 'skills'), 'dir');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') {
+      t.diagnostic('Directory symlinks unavailable');
+      return;
+    }
+    throw error;
+  }
+  await assert.rejects(installCommands({ from: 'claude' }), /unsafe installation directory/);
+  await assert.rejects(lstat(join(target, 'session2md', 'SKILL.md')), { code: 'ENOENT' });
 });
 
 async function fixture(): Promise<string> {
@@ -248,7 +278,7 @@ test('CLI installers support JSON, quiet and usage errors without changing real 
   t.mock.method(console, 'log', (value: unknown) => logs.push(String(value)));
   t.mock.method(console, 'error', () => {});
   assert.equal(await run(['node', 'cli', 'install', '--json']), 0);
-  assert.equal((JSON.parse(logs[0]) as { paths: string[] }).paths.length, 2);
+  assert.equal((JSON.parse(logs[0]) as { paths: string[] }).paths.length, 3);
   assert.equal(await run(['node', 'cli', 'install-hooks', '--quiet']), 0);
   assert.equal(await run(['node', 'cli', 'install', 'extra']), 2);
   assert.equal(await run(['node', 'cli', '--from', 'gemini']), 4);

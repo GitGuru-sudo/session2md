@@ -3,7 +3,13 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { exportSession, exportSessions, listSessions } from './index.js';
+import {
+  exportSession,
+  exportSessions,
+  listIndexedSessions,
+  listSessions,
+  searchSessions,
+} from './index.js';
 import { Session2mdError, UsageError } from './errors.js';
 import { debugEnabled, hookEnabledFromEnv, loadConfig } from './config.js';
 import { cleanupTempFiles } from './io.js';
@@ -57,7 +63,20 @@ const LONG_FLAGS = [
   'force',
   'hook',
 ];
-const COMMANDS = ['document', 'doctor', 'cache', 'completion', 'install', 'install-hooks'];
+const COMMANDS = [
+  'document',
+  'list',
+  'search',
+  'doctor',
+  'cache',
+  'completion',
+  'install',
+  'install-hooks',
+];
+const SUPPORTED_FROM = [
+  'auto',
+  ...ADAPTERS.filter((adapter) => adapter.supported !== false).map((adapter) => adapter.name),
+];
 const HELP = `session2md — your coding conversations, saved as Markdown
 
 Usage: session2md [command] [flags]
@@ -65,6 +84,8 @@ Usage: session2md [command] [flags]
 
 Commands:
   document             Export the newest session for this project (default)
+  list [--json]        List indexed exported sessions, newest first
+  search <query>       Search indexed Markdown exports
   doctor               Inspect detected tools, config, and cache location
   cache clear          Clear the local export cache
   completion <shell>   Print bash, zsh, or fish completions
@@ -72,7 +93,7 @@ Commands:
   install-hooks        Auto-save using Claude Stop/SessionEnd and Codex notify
 
 Flags:
-  --from <tool>        auto, claude, codex, gemini, opencode, cursor
+  --from <tool>        ${SUPPORTED_FROM.join(', ')}
   --out <path>         Output file (default: ./CONVERSATION.md)
   --all                Export all project sessions with an index.md manifest
   --merge              With --all --out <file>, create one Markdown archive
@@ -92,12 +113,14 @@ Flags:
 
 Examples:
   document
+  session2md list --json
+  session2md search "authentication error" --from claude
   session2md --from codex --out ./chat.md
   session2md --all
   session2md --all --merge --out ./archive.md
   session2md --json doctor
 
-Claude Code and Codex are supported; other adapters are planned.
+Claude Code and Codex are supported.
 No network calls, LLM calls, or telemetry.
 Secret redaction is enabled by default.
 `;
@@ -193,6 +216,37 @@ export async function run(argv: string[]): Promise<number> {
 }
 
 async function dispatch(command: string, args: string[], config: ResolvedConfig): Promise<number> {
+  if (command === 'list') {
+    if (args.length > 0) throw new UsageError('list does not accept positional arguments');
+    const sessions = await listIndexedSessions({
+      cwd: process.cwd(),
+      out: config.out,
+      from: config.from,
+    });
+    if (config.json) console.log(JSON.stringify(sessions, null, 2));
+    else if (!config.quiet) {
+      console.log('TOOL\tSTARTED\tMESSAGES\tTITLE\tEXPORT');
+      for (const session of sessions)
+        console.log(
+          `${session.tool}\t${session.startedAt}\t${session.messageCount}\t${session.title}\t${session.exportPath}`
+        );
+    }
+    return 0;
+  }
+  if (command === 'search') {
+    if (args.length !== 1 || args[0].trim().length === 0)
+      throw new UsageError('Usage: search <query> [--from <tool>] [--json]');
+    const matches = await searchSessions(args[0], {
+      cwd: process.cwd(),
+      out: config.out,
+      from: config.from,
+    });
+    if (config.json) console.log(JSON.stringify(matches, null, 2));
+    else if (matches.length === 0) console.error(`No matches for ${JSON.stringify(args[0])}`);
+    else if (!config.quiet)
+      for (const match of matches) console.log(`${match.file}:${match.line}: ${match.snippet}`);
+    return matches.length === 0 ? 3 : 0;
+  }
   if (command === 'document') {
     if (args.length > 0) throw new UsageError(`Unexpected argument: ${args[0]}`);
     if (config.list) {
@@ -307,13 +361,14 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
 }
 
 function completion(shell: string): string {
-  const words = [...COMMANDS, ...LONG_FLAGS.map((flag) => `--${flag}`), 'clear'];
+  const words = [...COMMANDS, ...LONG_FLAGS.map((flag) => `--${flag}`), ...SUPPORTED_FROM, 'clear'];
   if (shell === 'bash')
     return `_session2md() { COMPREPLY=( $(compgen -W '${words.join(' ')}' -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _session2md session2md document`;
   if (shell === 'zsh') return `#compdef session2md document\n_arguments '*: :(${words.join(' ')})'`;
   return ['session2md', 'document']
     .flatMap((bin) => [
       ...COMMANDS.map((cmd) => `complete -c ${bin} -f -a '${cmd}'`),
+      `complete -c ${bin} -f -a '${SUPPORTED_FROM.join(' ')}'`,
       ...LONG_FLAGS.map(
         (flag) => `complete -c ${bin} -l ${flag}${VALUE_FLAGS.has(flag) ? ' -r' : ''}`
       ),

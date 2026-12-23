@@ -11,6 +11,7 @@ export interface SessionRef {
   tool: ToolId;
   path: string;
   mtimeMs: number;
+  startedAt?: number;
   size: number;
   title?: string;
   cwd?: string;

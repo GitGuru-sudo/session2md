@@ -93,7 +93,14 @@ export function listJsonlFiles(root: string, tool: ToolId, recursive = true): Se
         if (entry.isDirectory() && recursive) walk(path);
         else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
           const st = lstatSync(path);
-          if (st.isFile()) refs.push({ tool, path, mtimeMs: st.mtimeMs, size: st.size });
+          if (st.isFile())
+            refs.push({
+              tool,
+              path,
+              mtimeMs: st.mtimeMs,
+              startedAt: st.birthtimeMs,
+              size: st.size,
+            });
         }
       } catch (error) {
         if (errorCode(error) !== 'ENOENT') mapFsError(error, path);
@@ -312,6 +319,7 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
 /** A bounded-memory atomic writer; abort always removes its private temp file. */
 export async function atomicWriter(path: string): Promise<{
   write: (content: string | Buffer) => Promise<void>;
+  patch: (position: number, content: string | Buffer) => Promise<void>;
   commit: () => Promise<void>;
   abort: () => Promise<void>;
 }> {
@@ -328,6 +336,10 @@ export async function atomicWriter(path: string): Promise<{
   return {
     write: async (content) => {
       await handle.writeFile(content);
+    },
+    patch: async (position, content) => {
+      const buffer = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
+      await handle.write(buffer, 0, buffer.length, position);
     },
     commit: async () => {
       await handle.sync();

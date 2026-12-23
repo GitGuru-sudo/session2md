@@ -24,6 +24,13 @@ async function fixture(): Promise<{ cwd: string; path: string; ref: SessionRef }
   return { cwd, path, ref: { path, tool: 'claude', mtimeMs: 0, size: 0 } };
 }
 
+function exportedBody(markdown: string): string {
+  const end = markdown.indexOf('\n---\n\n');
+  assert.ok(markdown.startsWith('<!-- session2md -->\n---\n'));
+  assert.notEqual(end, -1);
+  return markdown.slice(end + '\n---\n\n'.length);
+}
+
 test('Markdown snapshot preserves prose, code whitespace, paths, and concise tool calls', async () => {
   const messages: Message[] = [
     {
@@ -70,7 +77,10 @@ test('streaming batches stay bounded, deduplicate across boundaries, and match a
   const expected = render(normalizeMessages(messages));
   const exported = await exportSession({ cwd: f.cwd });
   assert.equal(exported.messageCount, 150);
-  assert.equal(await readFile(exported.outPath, 'utf8'), expected);
+  assert.equal(
+    exportedBody(await readFile(exported.outPath, 'utf8')),
+    expected.slice('<!-- session2md -->\n\n'.length)
+  );
   await appendFile(
     f.path,
     JSON.stringify({ type: 'user', message: { role: 'user', content: 'last' } }) + '\n'
@@ -78,8 +88,10 @@ test('streaming batches stay bounded, deduplicate across boundaries, and match a
   const extended = await exportSession({ cwd: f.cwd });
   assert.equal(extended.cached, true);
   assert.equal(
-    await readFile(extended.outPath, 'utf8'),
-    render([...normalizeMessages(messages), { role: 'user', text: 'last' }])
+    exportedBody(await readFile(extended.outPath, 'utf8')),
+    render([...normalizeMessages(messages), { role: 'user', text: 'last' }]).slice(
+      '<!-- session2md -->\n\n'.length
+    )
   );
   const archive = await exportSessions({ cwd: f.cwd, merge: true, out: 'archive.md' });
   assert.equal(archive.exports[0].messageCount, 151);

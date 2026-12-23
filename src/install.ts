@@ -1,10 +1,11 @@
 import { readFile, mkdir, lstat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeHome, codexHome } from './locations.js';
 import { errorCode, writeFileAtomic, mapFsError } from './io.js';
 import { UsageError } from './errors.js';
 import { withFileLock } from './lock.js';
+import { SKILL_CONTENT } from './skill-content.js';
 
 const OWNER = '<!-- session2md -->';
 const TOML_OWNER = '# session2md notify';
@@ -46,11 +47,29 @@ interface Change {
   before: string | undefined;
 }
 
+async function ensureSafeDirectories(path: string): Promise<void> {
+  const absolute = resolve(path);
+  const root = parse(absolute).root;
+  let current = root;
+  for (const part of relative(root, absolute).split(sep).filter(Boolean)) {
+    current = join(current, part);
+    try {
+      const stat = await lstat(current);
+      if (stat.isSymbolicLink() || !stat.isDirectory())
+        throw new UsageError(`Refusing unsafe installation directory: ${current}`);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      await mkdir(current);
+    }
+  }
+}
+
 async function apply(changes: Change[], dryRun: boolean): Promise<InstallResult> {
   const changed = changes.filter((change) => change.content !== change.before);
   if (!dryRun) {
+    for (const change of changed) await ensureSafeDirectories(dirname(change.path));
     for (const change of changed) {
-      await mkdir(dirname(change.path), { recursive: true });
+      await ensureSafeDirectories(dirname(change.path));
       await withFileLock(`${change.path}.session2md.lock`, async () => {
         if ((await existing(change.path)) !== change.before)
           throw new UsageError(
@@ -87,6 +106,13 @@ export async function installCommands(options: InstallOptions = {}): Promise<Ins
     const content = `---\ndescription: Export this project conversation to Markdown\n${frontmatter}---\n${OWNER}\n\nRun the local shell command \`session2md --from ${tool}\` in the current project directory. Report the resulting output path. The command reads local session files; do not summarize or reconstruct the conversation.\n`;
     changes.push({ path, before, content });
   }
+  const skillPath = join(claudeHome(), 'skills', 'session2md', 'SKILL.md');
+  const skillBefore = await existing(skillPath);
+  if (skillBefore !== undefined && !skillBefore.includes(OWNER) && options.force !== true)
+    throw new UsageError(
+      `Refusing to replace your skill: ${skillPath}. Use --force after reviewing it.`
+    );
+  changes.push({ path: skillPath, before: skillBefore, content: SKILL_CONTENT });
   const result = await apply(changes, options.dryRun === true);
   if (tools(options.from).includes('codex'))
     result.warnings.push(
