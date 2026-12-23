@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0](https://github.com/GitGuru-sudo/session2md/compare/v0.1.1...v0.2.0) (2026-12-23)
+
+
+### Features
+
+* add indexed session list and search ([9c27721](https://github.com/GitGuru-sudo/session2md/commit/9c27721a8b78bf67302725cfd43045481eef5255))
+* add session frontmatter and bump cache schema ([a0f8584](https://github.com/GitGuru-sudo/session2md/commit/a0f858442df21b46aec7cc9bf3d6bdd9484c466d))
+* install bundled session2md skill ([3ea5a7d](https://github.com/GitGuru-sudo/session2md/commit/3ea5a7d00bbc3ebf6816a26ae79555b8cb1ffc53))
+* limit adapter completions to verified formats ([1a57825](https://github.com/GitGuru-sudo/session2md/commit/1a578255b962d2f0b9c42e25a1c6a938e7074ae1))
+
 ## [0.1.1](https://github.com/GitGuru-sudo/session2md/compare/v0.1.0...v0.1.1) (2026-12-18)
 
 
