@@ -13,6 +13,7 @@ import {
   UnsupportedFormatError,
 } from './errors.js';
 import {
+  errorCode,
   MARKER,
   isWithin,
   isDirectory,
@@ -24,6 +25,13 @@ import {
 } from './io.js';
 import { SessionCache, hash, hashFile, tailHash } from './cache.js';
 import { withFileLock } from './lock.js';
+import {
+  readExportMetadata,
+  readSessionIndex,
+  sessionIndexPath,
+  searchIndexedSessions,
+} from './session-index.js';
+import type { IndexedSession, SearchMatch } from './session-index.js';
 import type {
   Adapter,
   ExportAllResult,
@@ -455,6 +463,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
     cwd,
     mkdir: options.mkdir === true || options.out === undefined,
   });
+  const sessionIndexFile = sessionIndexPath(cwd, options.out);
   const action = async (): Promise<ExportAllResult> => {
     await validateOutput(indexPath, {
       ...options,
@@ -469,6 +478,21 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         `${adapter.name}-${basename(session.path, '.jsonl').replace(/[^a-zA-Z0-9_-]/g, '-')}-${hash(session.path).slice(0, 10)}.md`
       ),
     }));
+    await validateOutput(sessionIndexFile, {
+      ...options,
+      cwd,
+      force: true,
+      mkdir: options.mkdir === true || options.out === undefined,
+    });
+    const existingIndex = await readSessionIndex(
+      sessionIndexFile,
+      cwd,
+      options.explicitOut === true
+    );
+    const previous = new Map(existingIndex.sessions.map((entry) => [entry.id, entry]));
+    const warnings = existingIndex.corrupt
+      ? [`Corrupt session index at ${sessionIndexFile}; rebuilding it.`]
+      : [];
     // Preflight the entire archive before replacing any existing document.
     for (const target of targets)
       await validateOutput(target.out, {
@@ -477,18 +501,96 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         mkdir: options.mkdir === true || options.out === undefined,
       });
     const exports: ExportResult[] = [];
-    for (const target of targets)
-      exports.push(
-        await exportRef(target.adapter, target.session, {
-          ...options,
-          cwd,
-          out: target.out,
-          mkdir: options.mkdir === true || options.out === undefined,
-        })
-      );
+    const indexEntries: IndexedSession[] = [];
+    for (const target of targets) {
+      const id = hash(`${target.adapter.name}\0${target.session.path}`);
+      const previousEntry = previous.get(id);
+      let exportExists = false;
+      try {
+        const stat = await lstat(target.out);
+        exportExists = stat.isFile() && !stat.isSymbolicLink();
+      } catch (error) {
+        if (errorCode(error) !== 'ENOENT') throw error;
+      }
+      const unchanged =
+        previousEntry !== undefined &&
+        previousEntry.mtime === target.session.mtimeMs &&
+        previousEntry.size === target.session.size &&
+        previousEntry.exportPath === target.out &&
+        exportExists;
+      const result = unchanged
+        ? {
+            outPath: target.out,
+            messageCount: previousEntry.messageCount,
+            skippedLines: 0,
+            unparseableLines: 0,
+            redactedCount: 0,
+            cached: true,
+            warnings: [],
+            tool: target.adapter.name,
+            session: target.session,
+          }
+        : await exportRef(target.adapter, target.session, {
+            ...options,
+            cwd,
+            out: target.out,
+            mkdir: options.mkdir === true || options.out === undefined,
+          });
+      exports.push(result);
+      if (options.dryRun !== true) {
+        const metadata = unchanged
+          ? { title: previousEntry.title, startedAt: previousEntry.startedAt }
+          : await readExportMetadata(target.out);
+        indexEntries.push({
+          id,
+          tool: target.adapter.name,
+          title: metadata.title,
+          cwd: target.session.cwd ?? cwd,
+          startedAt:
+            metadata.startedAt ??
+            new Date(target.session.startedAt ?? target.session.mtimeMs).toISOString(),
+          messageCount: result.messageCount,
+          sourcePath: target.session.path,
+          mtime: target.session.mtimeMs,
+          size: target.session.size,
+          exportPath: target.out,
+        });
+      }
+    }
     const manifest = `${MARKER}\n\n# Session archive\n\n${exports.map((result) => `- [${basename(result.outPath)}](${encodeURIComponent(basename(result.outPath))}) — ${result.messageCount} messages`).join('\n')}\n`;
-    if (options.dryRun !== true) await writeFileAtomic(indexPath, manifest);
-    return { outPath, exports, warnings: exports.flatMap((result) => result.warnings) };
+    if (options.dryRun !== true) {
+      await writeFileAtomic(indexPath, manifest);
+      await writeFileAtomic(sessionIndexFile, JSON.stringify({ version: 1, sessions: indexEntries }, null, 2) + '\n');
+    }
+    return {
+      outPath,
+      exports,
+      warnings: [...warnings, ...exports.flatMap((result) => result.warnings)],
+    };
   };
   return options.dryRun === true ? action() : withFileLock(`${indexPath}.session2md.lock`, action);
+}
+
+export async function listIndexedSessions(options: {
+  cwd?: string;
+  out?: string;
+  from?: ToolId | 'auto';
+} = {}): Promise<IndexedSession[]> {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const path = sessionIndexPath(cwd, options.out);
+  const index = await readSessionIndex(path, cwd, options.out !== undefined);
+  return index.sessions
+    .filter((session) => options.from === undefined || options.from === 'auto' || session.tool === options.from)
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+}
+
+export async function searchSessions(
+  query: string,
+  options: { cwd?: string; out?: string; from?: ToolId | 'auto' } = {}
+): Promise<SearchMatch[]> {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const path = sessionIndexPath(cwd, options.out);
+  const index = await readSessionIndex(path, cwd, options.out !== undefined);
+  const matches = await searchIndexedSessions(index.sessions, query, options.from, path);
+  return matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
