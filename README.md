@@ -9,6 +9,8 @@ Export local **Claude Code**, **Codex CLI**, and verified **Cursor** sessions in
 [![node](https://img.shields.io/node/v/session2md.svg)](package.json)
 
 > **Live site →** [**pack-web-two.vercel.app**](https://pack-web-two.vercel.app/) — an interactive walkthrough with the 3D transcript view, redaction demo, and reader notes.
+>
+> **Guides:** [Claude Code to Markdown](https://pack-web-two.vercel.app/claude-code-to-markdown) · [Codex to Markdown](https://pack-web-two.vercel.app/codex-to-markdown) · [Cursor to Markdown](https://pack-web-two.vercel.app/cursor-to-markdown) · [Redact secrets](https://pack-web-two.vercel.app/redact-secrets-from-ai-transcripts) · [Export all sessions](https://pack-web-two.vercel.app/export-all-ai-coding-sessions) · [CLI docs](https://pack-web-two.vercel.app/docs)
 
 ---
 
