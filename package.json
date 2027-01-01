@@ -2,7 +2,7 @@
   "name": "session2md",
   "version": "0.3.0",
   "description": "Export AI coding CLI session conversations to a single Markdown file",
-  "homepage": "https://pack-web-two.vercel.app/",
+  "homepage": "https://www.session2md.xyz/",
   "type": "module",
   "engines": {
     "node": ">=22.5"

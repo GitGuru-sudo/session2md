@@ -8,9 +8,9 @@ Export local **Claude Code**, **Codex CLI**, and verified **Cursor** sessions in
 [![license](https://img.shields.io/npm/l/session2md.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/session2md.svg)](package.json)
 
-> **Live site →** [**pack-web-two.vercel.app**](https://pack-web-two.vercel.app/) — an interactive walkthrough with the 3D transcript view, redaction demo, and reader notes.
+> **Live site →** [**www.session2md.xyz**](https://www.session2md.xyz/) — an interactive walkthrough with the 3D transcript view, redaction demo, and reader notes.
 >
-> **Guides:** [Claude Code to Markdown](https://pack-web-two.vercel.app/claude-code-to-markdown) · [Codex to Markdown](https://pack-web-two.vercel.app/codex-to-markdown) · [Cursor to Markdown](https://pack-web-two.vercel.app/cursor-to-markdown) · [Redact secrets](https://pack-web-two.vercel.app/redact-secrets-from-ai-transcripts) · [Export all sessions](https://pack-web-two.vercel.app/export-all-ai-coding-sessions) · [CLI docs](https://pack-web-two.vercel.app/docs)
+> **Guides:** [Claude Code to Markdown](https://www.session2md.xyz/claude-code-to-markdown) · [Codex to Markdown](https://www.session2md.xyz/codex-to-markdown) · [Cursor to Markdown](https://www.session2md.xyz/cursor-to-markdown) · [Redact secrets](https://www.session2md.xyz/redact-secrets-from-ai-transcripts) · [Export all sessions](https://www.session2md.xyz/export-all-ai-coding-sessions) · [CLI docs](https://www.session2md.xyz/docs)
 
 ---
 
@@ -281,6 +281,6 @@ Configure the repository's `NPM_TOKEN` Actions secret with a publish token scope
 
 ---
 
-**[Live site](https://pack-web-two.vercel.app/)** · **[npm](https://www.npmjs.com/package/session2md)** · **[Issues](https://github.com/GitGuru-sudo/session2md/issues)** · **[Changelog](https://github.com/GitGuru-sudo/session2md/blob/main/CHANGELOG.md)**
+**[Live site](https://www.session2md.xyz/)** · **[npm](https://www.npmjs.com/package/session2md)** · **[Issues](https://github.com/GitGuru-sudo/session2md/issues)** · **[Changelog](https://github.com/GitGuru-sudo/session2md/blob/main/CHANGELOG.md)**
 
 MIT licensed. See [LICENSE](LICENSE).
