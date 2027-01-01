@@ -342,15 +342,15 @@ describe('CLI run', () => {
     try {
       process.chdir(cwd);
       assert.equal(
-        await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2027-01-01']),
+        await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2099-01-01']),
         3
       );
       assert.equal(
         await run(['node', 'cli', '--all', '--from', 'claude', '--since', '2020-01-01', '--quiet']),
         0
       );
-      assert.equal(await run(['node', 'cli', 'list', '--since', '2027-01-01']), 0);
-      assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2027-01-01']), 3);
+      assert.equal(await run(['node', 'cli', 'list', '--since', '2099-01-01']), 0);
+      assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2099-01-01']), 3);
       assert.equal(await run(['node', 'cli', 'search', 'hello', '--since', '2020-01-01']), 0);
     } finally {
       console.log = originalLog;
