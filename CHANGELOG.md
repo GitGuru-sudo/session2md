@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/GitGuru-sudo/session2md/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **test:** make since cutoff independent of current date ([8de40ba](https://github.com/GitGuru-sudo/session2md/commit/8de40ba9d769344dd0d917b4e35a5dbd08fbad05))
+
 ## [0.3.0](https://github.com/GitGuru-sudo/session2md/compare/v0.2.0...v0.3.0) (2026-12-23)
 
 
