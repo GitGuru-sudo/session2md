@@ -2,6 +2,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { access, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import {
@@ -18,10 +19,13 @@ import { SessionCache } from './cache.js';
 import { ADAPTERS } from './adapters/registry.js';
 import { installCommands, installHooks } from './install.js';
 import { hookLogPath, lastHookLogLines, logHookError } from './hook-log.js';
-import { sessionLocations } from './locations.js';
+import { claudeHome, sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
 import { sinceTimestamp } from './filters.js';
 import { watchSession } from './watch.js';
+import { archiveSessions, verifyArchive } from './archive.js';
+import { auditPaths } from './audit.js';
+import { pullRequestNotes } from './pr.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -29,7 +33,7 @@ const VERSION = (
     version: string;
   }
 ).version;
-const VALUE_FLAGS = new Set(['from', 'out', 'since', 'format']);
+const VALUE_FLAGS = new Set(['from', 'out', 'since', 'format', 'context']);
 const BOOL_FLAGS = new Set([
   'all',
   'list',
@@ -49,6 +53,8 @@ const BOOL_FLAGS = new Set([
   'stdout',
   'copy',
   'toc',
+  'redactReport',
+  'regex',
 ]);
 const LONG_FLAGS = [
   'from',
@@ -73,11 +79,17 @@ const LONG_FLAGS = [
   'since',
   'format',
   'toc',
+  'redact-report',
+  'regex',
+  'context',
 ];
 const COMMANDS = [
   'document',
   'list',
   'search',
+  'archive',
+  'audit',
+  'pr',
   'doctor',
   'cache',
   'completion',
@@ -97,6 +109,9 @@ Commands:
   document             Export the newest session for this project (default)
   list [--json]        List indexed exported sessions, newest first
   search <query>       Search indexed Markdown exports
+  archive [verify]     Create or verify a redacted Markdown archive
+  audit <path...>      Scan files for redaction findings
+  pr                   Print collapsed notes from the latest project session
   doctor               Inspect detected tools, config, and cache location
   cache clear          Clear the local export cache
   completion <shell>   Print bash, zsh, or fish completions
@@ -110,6 +125,8 @@ Flags:
   --all                Export all project sessions with an index.md manifest
   --merge              With --all --out <file>, create one Markdown archive
   --since <value>      Filter by 7d, 24h, 2w, or YYYY-MM-DD
+  --regex              Treat a search query as a regular expression
+  --context <n>        Search context lines, from 0 to 10
   --stdout             Print Markdown without writing or caching
   --copy               Copy the export to the system clipboard
   --format <format>    Write Markdown or structured JSON
@@ -124,6 +141,7 @@ Flags:
   --dry-run            Preview without creating files or directories
   --no-cache           Read the session from the beginning; do not update cache
   --no-redact          Preserve credentials verbatim
+  --redact-report      Print custom redaction counts after export/archive
   --debug              Show error stack traces (also DEBUG=session2md)
   --hook               Export to .session2md/last.md; paths stay inside cwd
   --version, -v        Print version
@@ -133,6 +151,11 @@ Examples:
   document
   session2md list --json
   session2md search "authentication error" --from claude
+  session2md search "build.*error" --regex --context 2
+  session2md archive
+  session2md archive verify --json
+  session2md audit . --json
+  session2md pr
   session2md --from codex --out ./chat.md
   session2md --all
   session2md --all --merge --out ./archive.md
@@ -289,7 +312,74 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       out: config.out,
       quiet: config.quiet,
       explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
     });
+  }
+  if (command === 'archive') {
+    if (args[0] === 'verify') {
+      if (args.length > 1) throw new UsageError('Usage: archive verify [--out <dir>] [--json]');
+      const result = await verifyArchive(process.cwd(), config.out, config.explicitOut);
+      if (config.json) console.log(JSON.stringify(result, null, 2));
+      else if (!config.quiet)
+        console.log(
+          result.clean ? 'Archive is clean.' : `Archive issues: ${JSON.stringify(result)}`
+        );
+      return result.clean ? 0 : 1;
+    }
+    if (args.length > 0)
+      throw new UsageError('Usage: archive [--from <tool>] [--out <dir>] [--since <value>]');
+    const entries = await archiveSessions({
+      cwd: process.cwd(),
+      from: config.from,
+      out: config.out,
+      since: config.since,
+      explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
+    });
+    if (config.redactReport) {
+      const root = resolve(process.cwd(), config.out ?? '.session2md/archive');
+      for (const rule of config.redactionRules) {
+        const marker = `[REDACTED:${rule.name}]`;
+        let count = 0;
+        for (const entry of entries)
+          count += (await readFile(join(root, entry.exportPath), 'utf8')).split(marker).length - 1;
+        console.error(`Redacted ${rule.name}: ${count}`);
+      }
+    }
+    if (config.json) console.log(JSON.stringify({ sessions: entries }, null, 2));
+    else if (!config.quiet) console.log(`Archived ${entries.length} sessions.`);
+    return 0;
+  }
+  if (command === 'audit') {
+    const result = await auditPaths(args, config.redactionRules);
+    if (config.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      for (const finding of result.findings)
+        console.log(
+          `${finding.file}:${finding.line}: ${finding.rule} (${finding.matchLength} chars)`
+        );
+      for (const warning of result.warnings) console.error(`Warning: ${warning}`);
+      if (result.findings.length === 0 && result.warnings.length === 0 && !config.quiet)
+        console.log('No findings.');
+    }
+    return result.findings.length > 0 ? 6 : 0;
+  }
+  if (command === 'pr') {
+    if (args.length > 0) throw new UsageError('Usage: pr [--from <tool>] [--out <file>]');
+    const result = await pullRequestNotes({
+      cwd: process.cwd(),
+      from: config.from,
+      out: config.out,
+      explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
+    });
+    if (config.out === undefined) console.log(result.content);
+    else if (!config.quiet) console.log(config.out);
+    if (result.filesTouched.length === 0)
+      console.error(
+        'Files touched omitted: this session has no exposed file_path values in tool calls.'
+      );
+    return 0;
   }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
@@ -317,11 +407,19 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       out: config.out,
       from: config.from,
       since: config.since,
+      regex: config.regex,
+      context: config.context,
     });
     if (config.json) console.log(JSON.stringify(matches, null, 2));
     else if (matches.length === 0) console.error(`No matches for ${JSON.stringify(args[0])}`);
     else if (!config.quiet)
-      for (const match of matches) console.log(`${match.file}:${match.line}: ${match.snippet}`);
+      for (const match of matches) {
+        for (const line of match.before ?? [])
+          console.log(`${match.file}:${line.line}- ${line.text}`);
+        console.log(`${match.file}:${match.line}: ${match.snippet}`);
+        for (const line of match.after ?? [])
+          console.log(`${match.file}:${line.line}- ${line.text}`);
+      }
     return matches.length === 0 ? 3 : 0;
   }
   if (command === 'document') {
@@ -344,10 +442,22 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     const options = {
       ...config,
       redact: !config.noRedact,
+      redactionRules: config.redactionRules,
       dryRun: config.dryRun || config.stdout,
     };
     const result = config.all ? await exportSessions(options) : await exportSession(options);
     const results: ExportResult[] = 'exports' in result ? result.exports : [result];
+    if (config.redactReport) {
+      const counts = Object.fromEntries(config.redactionRules.map((rule) => [rule.name, 0]));
+      for (const item of results) {
+        const content = item.content ?? (await readFile(item.outPath, 'utf8'));
+        for (const rule of config.redactionRules)
+          counts[rule.name] =
+            (counts[rule.name] ?? 0) + content.split(`[REDACTED:${rule.name}]`).length - 1;
+      }
+      for (const [name, count] of Object.entries(counts))
+        console.error(`Redacted ${name}: ${count}`);
+    }
     if (config.stdout) console.log(result.content ?? '');
     else if (config.json) console.log(JSON.stringify(result, null, 2));
     else if (!config.quiet)
@@ -404,10 +514,43 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         };
       })
     );
+    let claudeRetention: { settingsPath: string; status: string; cleanupPeriodDays?: number };
+    const settingsPath = join(claudeHome(), 'settings.json');
+    try {
+      const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as unknown;
+      if (settings === null || typeof settings !== 'object' || Array.isArray(settings))
+        throw new Error('settings.json must contain a JSON object');
+      const value = (settings as Record<string, unknown>).cleanupPeriodDays;
+      claudeRetention =
+        value === undefined
+          ? { settingsPath, status: 'unset' }
+          : { settingsPath, status: 'set', cleanupPeriodDays: Number(value) };
+    } catch (error) {
+      claudeRetention = {
+        settingsPath,
+        status: `unreadable or invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    const codexSessions =
+      ADAPTERS.find((adapter) => adapter.name === 'codex')?.list('', undefined) ?? [];
+    const codex = {
+      sessionCount: codexSessions.length,
+      oldestSessionDate:
+        codexSessions.length === 0
+          ? null
+          : new Date(Math.min(...codexSessions.map((session) => session.mtimeMs))).toISOString(),
+    };
     const report = {
       node: process.version,
       cwd: process.cwd(),
       tools,
+      retention: {
+        claude: claudeRetention,
+        codex,
+        inspectedSettings: 'user-level only; managed and project settings are not inspected',
+        suggestion:
+          'Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.',
+      },
       config,
       cache: new SessionCache().file,
       hookLog: { path: hookLogPath(), lines: await lastHookLogLines() },
@@ -421,6 +564,15 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         console.log(
           `${tool.name}: ${tool.path}; ${tool.readable ? 'readable' : 'not readable'}; ${tool.detected ? 'detected' : 'not detected'}; ${tool.supported ? 'supported' : 'planned'}; schema ${tool.schemaVersion}`
         );
+      console.log(
+        `Claude retention: ${claudeRetention.status === 'unset' ? 'cleanupPeriodDays unset; default is 30 days; Claude Code deletes transcripts older than this at startup, so older sessions are lost unless archived' : claudeRetention.status === 'set' ? `cleanupPeriodDays: ${claudeRetention.cleanupPeriodDays}` : claudeRetention.status}`
+      );
+      console.log(
+        'Managed/project settings are not inspected. Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.'
+      );
+      console.log(
+        `Codex sessions: ${codex.sessionCount}; oldest session date: ${codex.oldestSessionDate ?? 'none'}`
+      );
       console.log(`Config: ${JSON.stringify(config)}`);
       console.log(`Hook log: ${report.hookLog.path}`);
       for (const line of report.hookLog.lines) console.log(line);

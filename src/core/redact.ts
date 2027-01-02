@@ -1,3 +1,5 @@
+import type { RedactionRule } from '../types.js';
+
 export interface RedactionPattern {
   name: string;
   re: RegExp;
@@ -68,13 +70,28 @@ export const REDACTION_PATTERNS: RedactionPattern[] = [
   },
 ];
 
-export function redactPatterns(text: string): { text: string; count: number } {
+export function redactPatterns(
+  text: string,
+  customRules: RedactionRule[] = []
+): { text: string; count: number; ruleCounts?: Record<string, number> } {
   let out = text;
   let count = 0;
+  const ruleCounts: Record<string, number> = {};
   for (const { re, replacement } of REDACTION_PATTERNS) {
     const matches = out.match(re);
-    count += matches === null ? 0 : matches.length;
+    const found = matches === null ? 0 : matches.length;
+    count += found;
+    if (customRules.length > 0)
+      ruleCounts[REDACTION_PATTERNS.find((item) => item.re === re)?.name ?? 'built-in'] = found;
     out = out.replace(re, replacement);
   }
-  return { text: out, count };
+  for (const rule of customRules) {
+    const re = new RegExp(rule.pattern, rule.flags);
+    const matches = out.match(re);
+    const found = matches === null ? 0 : matches.length;
+    count += found;
+    ruleCounts[rule.name] = found;
+    out = out.replace(re, `[REDACTED:${rule.name}]`);
+  }
+  return customRules.length > 0 ? { text: out, count, ruleCounts } : { text: out, count };
 }

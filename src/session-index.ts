@@ -1,6 +1,7 @@
 import { lstat, realpath, readFile } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
 import { errorCode, isWithin, streamLines, validateOutput } from './io.js';
+import { UsageError } from './errors.js';
 import type { ToolId } from './types.js';
 
 export interface IndexedSession {
@@ -14,12 +15,15 @@ export interface IndexedSession {
   mtime: number;
   size: number;
   exportPath: string;
+  redactionRulesHash?: string;
 }
 
 export interface SearchMatch {
   file: string;
   line: number;
   snippet: string;
+  before?: Array<{ line: number; text: string }>;
+  after?: Array<{ line: number; text: string }>;
 }
 
 export function sessionIndexPath(cwd: string, out?: string): string {
@@ -41,7 +45,8 @@ function isIndexedSession(value: unknown): value is IndexedSession {
     Number.isFinite(entry.mtime) &&
     Number.isFinite(entry.size) &&
     typeof entry.sourcePath === 'string' &&
-    typeof entry.exportPath === 'string'
+    typeof entry.exportPath === 'string' &&
+    (entry.redactionRulesHash === undefined || typeof entry.redactionRulesHash === 'string')
   );
 }
 
@@ -108,10 +113,22 @@ export async function searchIndexedSessions(
   sessions: IndexedSession[],
   query: string,
   from: ToolId | 'auto' = 'auto',
-  indexPath?: string
+  indexPath?: string,
+  options: { regex?: boolean; context?: number } = {}
 ): Promise<SearchMatch[]> {
+  let matcher: RegExp | undefined;
+  if (options.regex === true) {
+    try {
+      matcher = new RegExp(query, 'i');
+    } catch {
+      throw new UsageError('Invalid --regex expression');
+    }
+  }
   const needle = query.toLocaleLowerCase();
   if (needle.length === 0) return [];
+  const context = options.context ?? 0;
+  if (!Number.isSafeInteger(context) || context < 0 || context > 10)
+    throw new UsageError('--context must be an integer from 0 to 10');
   const root =
     indexPath === undefined || sessions.length === 0
       ? undefined
@@ -129,15 +146,28 @@ export async function searchIndexedSessions(
       if (errorCode(error) === 'ENOENT') continue;
       throw error;
     }
-    let lineNumber = 0;
-    for await (const line of streamLines(session.exportPath)) {
-      lineNumber++;
-      if (!line.toLocaleLowerCase().includes(needle)) continue;
-      matches.push({
+    const lines: string[] = [];
+    for await (const line of streamLines(session.exportPath)) lines.push(line);
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index] ?? '';
+      if (matcher === undefined ? !line.toLocaleLowerCase().includes(needle) : !matcher.test(line))
+        continue;
+      const match: SearchMatch = {
         file: session.exportPath,
-        line: lineNumber,
+        line: index + 1,
         snippet: line.replace(/\s+/g, ' ').trim().slice(0, 160),
-      });
+      };
+      if (context > 0) {
+        match.before = lines.slice(Math.max(0, index - context), index).map((text, offset) => ({
+          line: Math.max(0, index - context) + offset + 1,
+          text: text.replace(/\s+/g, ' ').trim().slice(0, 160),
+        }));
+        match.after = lines.slice(index + 1, index + context + 1).map((text, offset) => ({
+          line: index + offset + 2,
+          text: text.replace(/\s+/g, ' ').trim().slice(0, 160),
+        }));
+      }
+      matches.push(match);
     }
   }
   return matches;

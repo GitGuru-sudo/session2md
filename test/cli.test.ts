@@ -205,6 +205,51 @@ describe('CLI run', () => {
     assert.strictEqual(await run(['node', 'cli', 'completion', 'fish']), 0);
   });
 
+  test('doctor reports Claude retention safely for unset, set, missing, invalid and unreadable settings', async () => {
+    const root = await mkdtemp(join(tmpdir(), 's2m-retention-'));
+    process.env.CLAUDE_CONFIG_DIR = root;
+    const settings = join(root, 'settings.json');
+    const originalLog = console.log;
+    const logs: string[] = [];
+    console.log = (...args: unknown[]) => logs.push(String(args[0]));
+    const readReport = async (): Promise<Record<string, unknown>> => {
+      logs.length = 0;
+      assert.equal(await run(['node', 'cli', 'doctor', '--json']), 0);
+      return JSON.parse(logs.join('\n')) as Record<string, unknown>;
+    };
+    try {
+      let report = await readReport();
+      assert.match((report.retention as { claude: { status: string } }).claude.status, /ENOENT/);
+      await writeFile(settings, '{}');
+      report = await readReport();
+      assert.equal((report.retention as { claude: { status: string } }).claude.status, 'unset');
+      assert.match(JSON.stringify(report), /managed and project settings are not inspected/);
+      await writeFile(settings, '{"cleanupPeriodDays":3650}');
+      report = await readReport();
+      assert.equal(
+        (report.retention as { claude: { cleanupPeriodDays: number } }).claude.cleanupPeriodDays,
+        3650
+      );
+      await writeFile(settings, '{');
+      report = await readReport();
+      assert.match(
+        (report.retention as { claude: { status: string } }).claude.status,
+        /unreadable or invalid JSON/
+      );
+      await import('node:fs/promises').then(({ unlink }) => unlink(settings));
+      report = await readReport();
+      assert.match((report.retention as { claude: { status: string } }).claude.status, /ENOENT/);
+      await mkdir(settings);
+      report = await readReport();
+      assert.match(
+        (report.retention as { claude: { status: string } }).claude.status,
+        /EISDIR|illegal operation/i
+      );
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
   test('completion with bad shell exits 2', async () => {
     assert.strictEqual(await run(['node', 'cli', 'completion', 'powershell']), 2);
   });

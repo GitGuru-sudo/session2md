@@ -4,7 +4,13 @@ export interface Message {
   role: 'user' | 'assistant';
   text: string;
   ts?: number;
-  toolCalls?: Array<{ name: string; target?: string }>;
+  toolCalls?: Array<{ name: string; target?: string; filePath?: string }>;
+}
+
+export interface RedactionRule {
+  name: string;
+  pattern: string;
+  flags: string;
 }
 
 export interface SessionRef {
@@ -73,6 +79,7 @@ export interface ExportSessionOptions {
   stdout?: boolean;
   format?: 'markdown' | 'json';
   toc?: boolean;
+  redactionRules?: RedactionRule[];
 }
 
 export interface ExportAllResult {
@@ -103,5 +110,9 @@ export interface ResolvedConfig {
   copy: boolean;
   format: 'markdown' | 'json';
   toc: boolean;
+  redactionRules: RedactionRule[];
+  redactReport: boolean;
+  regex: boolean;
+  context?: number;
   explicitOut?: boolean;
 }

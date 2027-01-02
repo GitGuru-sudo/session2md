@@ -17,19 +17,23 @@ function sessionsRoot(): string {
   return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 }
 
-function toolTarget(value: unknown): string | undefined {
+function toolTarget(value: unknown): { target?: string; filePath?: string } {
   if (typeof value === 'string') {
     try {
       return toolTarget(JSON.parse(value));
     } catch {
-      return value;
+      return { target: value };
     }
   }
-  if (value === null || typeof value !== 'object') return undefined;
+  if (value === null || typeof value !== 'object') return {};
   const input = value as Record<string, unknown>;
-  return [input.cmd, input.command, input.file_path, input.path].find(
+  const target = [input.cmd, input.command, input.file_path, input.path].find(
     (v): v is string => typeof v === 'string'
   );
+  return {
+    ...(target === undefined ? {} : { target }),
+    ...(typeof input.file_path === 'string' ? { filePath: input.file_path } : {}),
+  };
 }
 
 function parseCodex(obj: Record<string, unknown>): Message | null {
@@ -40,15 +44,17 @@ function parseCodex(obj: Record<string, unknown>): Message | null {
     payload = obj.payload as Record<string, unknown>;
   }
   if (payload.type === 'function_call' || payload.type === 'custom_tool_call') {
+    const details = toolTarget(payload.arguments ?? payload.input);
+    const call = {
+      name: typeof payload.name === 'string' ? payload.name : 'tool',
+      ...(details.target === undefined ? {} : { target: details.target }),
+    };
+    if (details.filePath !== undefined)
+      Object.defineProperty(call, 'filePath', { value: details.filePath, enumerable: false });
     return {
       role: 'assistant',
       text: '',
-      toolCalls: [
-        {
-          name: typeof payload.name === 'string' ? payload.name : 'tool',
-          target: toolTarget(payload.arguments ?? payload.input),
-        },
-      ],
+      toolCalls: [call],
     };
   }
   if (obj.type !== 'response_item' || payload.type !== 'message') return null;

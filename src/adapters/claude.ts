@@ -34,10 +34,13 @@ function parseClaude(obj: Record<string, unknown>): Message | null {
         const target = [input.file_path, input.command, input.cmd, input.path].find(
           (v) => typeof v === 'string'
         );
-        tools.push({
+        const call = {
           name: typeof b.name === 'string' ? b.name : 'tool',
           target: typeof target === 'string' ? target : undefined,
-        });
+        };
+        if (typeof input.file_path === 'string')
+          Object.defineProperty(call, 'filePath', { value: input.file_path, enumerable: false });
+        tools.push(call);
       }
     }
     text = texts.join('\n');
