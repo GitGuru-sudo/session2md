@@ -3,6 +3,7 @@ import { extname, resolve } from 'node:path';
 import { errorCode, mapFsError } from './io.js';
 import { REDACTION_PATTERNS } from './core/redact.js';
 import { PermissionError, UsageError } from './errors.js';
+import type { RedactionRule } from './types.js';
 
 const ALLOWED = new Set(['.md', '.json', '.jsonl', '.txt']);
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -19,7 +20,7 @@ export interface AuditResult {
   warnings: string[];
 }
 
-export async function auditPaths(paths: string[]): Promise<AuditResult> {
+export async function auditPaths(paths: string[], customRules: RedactionRule[] = []): Promise<AuditResult> {
   if (paths.length === 0) throw new UsageError('Usage: audit <path...> [--json]');
   const files = new Set<string>();
   const warnings: string[] = [];
@@ -64,8 +65,12 @@ export async function auditPaths(paths: string[]): Promise<AuditResult> {
         throw new PermissionError(`Permission denied: ${file}`);
       mapFsError(error, file);
     }
-    for (const pattern of REDACTION_PATTERNS) {
-      const re = new RegExp(pattern.re.source, pattern.re.flags);
+    const patterns = [
+      ...REDACTION_PATTERNS.map((pattern) => ({ name: pattern.name, source: pattern.re.source, flags: pattern.re.flags })),
+      ...customRules.map((rule) => ({ name: rule.name, source: rule.pattern, flags: rule.flags })),
+    ];
+    for (const pattern of patterns) {
+      const re = new RegExp(pattern.source, pattern.flags);
       let match: RegExpExecArray | null;
       while ((match = re.exec(text)) !== null) {
         const line = text.slice(0, match.index).split('\n').length;

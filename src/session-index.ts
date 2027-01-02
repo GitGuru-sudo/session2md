@@ -14,6 +14,7 @@ export interface IndexedSession {
   mtime: number;
   size: number;
   exportPath: string;
+  redactionRulesHash?: string;
 }
 
 export interface SearchMatch {
@@ -42,6 +43,7 @@ function isIndexedSession(value: unknown): value is IndexedSession {
     Number.isFinite(entry.size) &&
     typeof entry.sourcePath === 'string' &&
     typeof entry.exportPath === 'string'
+    && (entry.redactionRulesHash === undefined || typeof entry.redactionRulesHash === 'string')
   );
 }
 

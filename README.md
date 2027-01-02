@@ -202,6 +202,20 @@ Precedence: **CLI flags → `SESSION2MD_*` environment → project `.session2mdr
 
 All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_DRY_RUN`, `SESSION2MD_NO_CACHE`, and `SESSION2MD_NO_REDACT`. Boolean environment values accept `1`, `true`, `yes`, or `on`. Both `SESSION2MD_NO_CACHE` and `SESSION2MD_NOCACHE` work. `DEBUG=session2md` or `--debug` enables stack traces.
 
+Custom redaction rules in `.session2mdrc.json` are additive to the built-in rules:
+
+```json
+{
+  "redact": {
+    "rules": [
+      { "name": "internal-id", "pattern": "ACME-[0-9]{6}", "flags": "g" }
+    ]
+  }
+}
+```
+
+Rule names use letters, digits, and dashes; patterns are limited to 300 characters and flags use `g` and/or `i`. Custom regexes are user-supplied, and a badly written pattern can be slow. `--redact-report` prints counts by custom rule name without match values.
+
 ### Supported tools
 
 | Tool | Status | Location override |

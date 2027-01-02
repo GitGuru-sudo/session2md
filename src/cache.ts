@@ -27,6 +27,7 @@ export interface CacheEntry {
   redactedCount?: number;
   lastMessageHash?: string;
   toc?: boolean;
+  redactionRulesHash?: string;
 }
 
 function isEntry(value: unknown): value is CacheEntry {
@@ -34,6 +35,7 @@ function isEntry(value: unknown): value is CacheEntry {
   const e = value as Record<string, unknown>;
   return (
     typeof e.path === 'string' &&
+    (e.redactionRulesHash === undefined || typeof e.redactionRulesHash === 'string') &&
     ['mtimeMs', 'size', 'messageCount'].every(
       (key) => typeof e[key] === 'number' && Number.isFinite(e[key]) && Number(e[key]) >= 0
     )

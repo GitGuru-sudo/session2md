@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ResolvedConfig } from './types.js';
 import { UsageError } from './errors.js';
+import { REDACTION_PATTERNS } from './core/redact.js';
 
 const DEFAULTS: ResolvedConfig = {
   from: 'auto',
@@ -25,6 +26,8 @@ const DEFAULTS: ResolvedConfig = {
   copy: false,
   format: 'markdown',
   toc: false,
+  redactionRules: [],
+  redactReport: false,
 };
 
 type FlagValue = string | boolean | undefined;
@@ -92,6 +95,39 @@ export function loadConfig(
     const value = sources.find((v) => v !== undefined);
     raw[key] = coerce(key, value ?? (DEFAULTS as unknown as Record<string, unknown>)[key]);
   }
+  const redact = rc.redact;
+  const rules =
+    redact === undefined
+      ? []
+      : redact !== null && typeof redact === 'object' && !Array.isArray(redact)
+        ? (redact as Record<string, unknown>).rules
+        : undefined;
+  if (redact !== undefined && rules === undefined)
+    throw new UsageError('Invalid redaction rule (redact): rules must be an array');
+  if (rules !== undefined && !Array.isArray(rules))
+    throw new UsageError('Invalid redaction rule (redact): rules must be an array');
+  const validatedRules = (rules ?? []).map((value: unknown, index: number) => {
+    const rule = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+    const name = typeof rule.name === 'string' ? rule.name : '';
+    const label = name || `rule-${index + 1}`;
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(name))
+      throw new UsageError(`Invalid redaction rule "${label}": name must use 1-40 letters, digits, or dashes`);
+    if (REDACTION_PATTERNS.some((builtIn) => builtIn.name === name))
+      throw new UsageError(`Invalid redaction rule "${name}": built-in rule names are reserved`);
+    if (typeof rule.pattern !== 'string' || rule.pattern.length > 300)
+      throw new UsageError(`Invalid redaction rule "${name}": pattern is required and must be at most 300 characters`);
+    const flags = rule.flags === undefined ? 'g' : rule.flags;
+    if (typeof flags !== 'string' || /[^gi]/.test(flags) || new Set(flags).size !== flags.length)
+      throw new UsageError(`Invalid redaction rule "${name}": flags may contain only g and i`);
+    const normalizedFlags = flags.includes('g') ? flags : `${flags}g`;
+    try {
+      new RegExp(rule.pattern, normalizedFlags);
+    } catch {
+      throw new UsageError(`Invalid redaction rule "${name}": pattern does not compile`);
+    }
+    return { name, pattern: rule.pattern, flags: normalizedFlags };
+  });
+  raw.redactionRules = validatedRules;
   if (!['auto', 'claude', 'codex', 'gemini', 'opencode', 'cursor'].includes(String(raw.from))) {
     throw new UsageError(`Unknown tool: ${String(raw.from)}`);
   }

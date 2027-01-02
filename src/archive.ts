@@ -5,7 +5,7 @@ import { exportSessions } from './index.js';
 import { errorCode, validateOutput, writeFileAtomic } from './io.js';
 import { SessionNotFoundError, UsageError } from './errors.js';
 import { withFileLock } from './lock.js';
-import type { ToolId } from './types.js';
+import type { RedactionRule, ToolId } from './types.js';
 
 export interface ArchiveEntry {
   id: string;
@@ -50,6 +50,7 @@ export async function archiveSessions(options: {
   from?: ToolId | 'auto';
   since?: string;
   explicitOut?: boolean;
+  redactionRules?: RedactionRule[];
 }): Promise<ArchiveEntry[]> {
   const directory = options.out ?? '.session2md/archive';
   const root = await validateOutput(directory, {
@@ -75,6 +76,7 @@ export async function archiveSessions(options: {
       from: options.from,
       since: options.since,
       redact: true,
+      redactionRules: options.redactionRules,
       mkdir: true,
       explicitOut: options.explicitOut,
     });

@@ -42,6 +42,7 @@ import type {
   Message,
   SessionRef,
   ToolId,
+  RedactionRule,
 } from './types.js';
 
 export * from './errors.js';
@@ -53,6 +54,7 @@ export type {
   ExportSessionOptions,
   ListSessionsOptions,
   Message,
+  RedactionRule,
 } from './types.js';
 
 export function adapterSchemaVersions(): Record<ToolId, number> {
@@ -97,12 +99,13 @@ export async function listSessions(options: ListSessionsOptions = {}): Promise<S
 
 function redactMessages(
   messages: Message[],
-  enabled: boolean
+  enabled: boolean,
+  rules: RedactionRule[] = []
 ): { messages: Message[]; count: number } {
   let count = 0;
   const redact = (text: string): string => {
     if (!enabled) return text;
-    const result = redactPatterns(text);
+    const result = redactPatterns(text, rules);
     count += result.count;
     return result.text;
   };
@@ -184,14 +187,15 @@ function contentsText(titles: string[], firstAnchor = 1): string {
 async function collectUserTitles(
   adapter: Adapter,
   session: SessionRef,
-  redact: boolean
+  redact: boolean,
+  rules: RedactionRule[] = []
 ): Promise<string[]> {
   const titles: string[] = [];
   let lastMessageHash: string | undefined;
   const messageHash = (message: Message): string =>
     hash(JSON.stringify({ role: message.role, text: message.text, toolCalls: message.toolCalls }));
   const consume = async (batch: Message[]): Promise<void> => {
-    const normalized = normalizeMessages(redactMessages(batch, redact).messages);
+    const normalized = normalizeMessages(redactMessages(batch, redact, rules).messages);
     const messages =
       normalized[0] !== undefined && messageHash(normalized[0]) === lastMessageHash
         ? normalized.slice(1)
@@ -230,6 +234,7 @@ async function exportRef(
     await validateOutput(outPath, { ...options, cwd });
     const cache = new SessionCache();
     const redact = options.redact !== false;
+    const redactionRulesHash = hash(JSON.stringify(options.redactionRules ?? []));
     const tocEnabled = options.toc === true && options.format !== 'json';
     let entry =
       options.noCache === true || options.format === 'json' || options.stdout === true || tocEnabled
@@ -242,6 +247,7 @@ async function exportRef(
         const offset = entry.offset;
         if (
           entry.redact !== redact ||
+          entry.redactionRulesHash !== redactionRulesHash ||
           entry.toc !== tocEnabled ||
           entry.schemaVersion !== adapter.schemaVersion ||
           typeof offset !== 'number' ||
@@ -263,7 +269,7 @@ async function exportRef(
       }
     }
     const contents = tocEnabled
-      ? contentsText(await collectUserTitles(adapter, session, redact))
+      ? contentsText(await collectUserTitles(adapter, session, redact, options.redactionRules))
       : '';
     const messageHash = (message: Message): string =>
       hash(
@@ -297,7 +303,7 @@ async function exportRef(
       }
     };
     const consume = async (batch: Message[]): Promise<void> => {
-      const redacted = redactMessages(batch, redact);
+      const redacted = redactMessages(batch, redact, options.redactionRules);
       redactedCount += redacted.count;
       const normalized = normalizeMessages(redacted.messages);
       const messages =
@@ -394,6 +400,7 @@ async function exportRef(
             outPath,
             outHash,
             redact,
+            redactionRulesHash,
             schemaVersion: adapter.schemaVersion,
             skipped: skippedLines,
             unparseable: unparseableLines,
@@ -459,7 +466,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
               (
                 await Promise.all(
                   sessions.map(({ adapter, session }) =>
-                    collectUserTitles(adapter, session, options.redact !== false)
+                    collectUserTitles(adapter, session, options.redact !== false, options.redactionRules)
                   )
                 )
               ).flat()
@@ -492,7 +499,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
           let lastMessageHash: string | undefined;
           let sectionWritten = false;
           const consume = async (batch: Message[]): Promise<void> => {
-            const redacted = redactMessages(batch, options.redact !== false);
+            const redacted = redactMessages(batch, options.redact !== false, options.redactionRules);
             redactedCount += redacted.count;
             const normalized = normalizeMessages(redacted.messages);
             const fingerprint = (m: Message): string =>
@@ -646,6 +653,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
         previousEntry !== undefined &&
         previousEntry.mtime === target.session.mtimeMs &&
         previousEntry.size === target.session.size &&
+        previousEntry.redactionRulesHash === hash(JSON.stringify(options.redactionRules ?? [])) &&
         previousEntry.exportPath === target.out &&
         exportExists;
       const result = unchanged
@@ -684,6 +692,7 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
           mtime: target.session.mtimeMs,
           size: target.session.size,
           exportPath: target.out,
+          redactionRulesHash: hash(JSON.stringify(options.redactionRules ?? [])),
         });
       }
     }

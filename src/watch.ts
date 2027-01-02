@@ -3,7 +3,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { registerExitCleanup } from './io.js';
 import { exportSession, listSessions } from './index.js';
 import { SessionNotFoundError } from './errors.js';
-import type { ToolId } from './types.js';
+import type { RedactionRule, ToolId } from './types.js';
 
 export interface WatchOptions {
   from: ToolId | 'auto';
@@ -11,6 +11,7 @@ export interface WatchOptions {
   out?: string;
   quiet: boolean;
   explicitOut?: boolean;
+  redactionRules?: RedactionRule[];
 }
 
 interface SelectedSession {
@@ -79,6 +80,7 @@ export async function watchSession(options: WatchOptions): Promise<number> {
           cwd,
           out: options.out ?? 'CONVERSATION.md',
           explicitOut: options.explicitOut,
+          redactionRules: options.redactionRules,
         });
         selected = {
           path: result.session.path,

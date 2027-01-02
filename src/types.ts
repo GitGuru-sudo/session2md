@@ -7,6 +7,12 @@ export interface Message {
   toolCalls?: Array<{ name: string; target?: string }>;
 }
 
+export interface RedactionRule {
+  name: string;
+  pattern: string;
+  flags: string;
+}
+
 export interface SessionRef {
   tool: ToolId;
   path: string;
@@ -73,6 +79,7 @@ export interface ExportSessionOptions {
   stdout?: boolean;
   format?: 'markdown' | 'json';
   toc?: boolean;
+  redactionRules?: RedactionRule[];
 }
 
 export interface ExportAllResult {
@@ -103,5 +110,7 @@ export interface ResolvedConfig {
   copy: boolean;
   format: 'markdown' | 'json';
   toc: boolean;
+  redactionRules: RedactionRule[];
+  redactReport: boolean;
   explicitOut?: boolean;
 }

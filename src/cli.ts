@@ -2,7 +2,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { access, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import {
@@ -52,6 +52,7 @@ const BOOL_FLAGS = new Set([
   'stdout',
   'copy',
   'toc',
+  'redactReport',
 ]);
 const LONG_FLAGS = [
   'from',
@@ -76,6 +77,7 @@ const LONG_FLAGS = [
   'since',
   'format',
   'toc',
+  'redact-report',
 ];
 const COMMANDS = [
   'document',
@@ -292,6 +294,7 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       out: config.out,
       quiet: config.quiet,
       explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
     });
   }
   if (command === 'archive') {
@@ -310,13 +313,24 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       out: config.out,
       since: config.since,
       explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
     });
+    if (config.redactReport) {
+      const root = resolve(process.cwd(), config.out ?? '.session2md/archive');
+      for (const rule of config.redactionRules) {
+        const marker = `[REDACTED:${rule.name}]`;
+        let count = 0;
+        for (const entry of entries)
+          count += (await readFile(join(root, entry.exportPath), 'utf8')).split(marker).length - 1;
+        console.error(`Redacted ${rule.name}: ${count}`);
+      }
+    }
     if (config.json) console.log(JSON.stringify({ sessions: entries }, null, 2));
     else if (!config.quiet) console.log(`Archived ${entries.length} sessions.`);
     return 0;
   }
   if (command === 'audit') {
-    const result = await auditPaths(args);
+    const result = await auditPaths(args, config.redactionRules);
     if (config.json) console.log(JSON.stringify(result, null, 2));
     else {
       for (const finding of result.findings)
@@ -380,10 +394,20 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     const options = {
       ...config,
       redact: !config.noRedact,
+      redactionRules: config.redactionRules,
       dryRun: config.dryRun || config.stdout,
     };
     const result = config.all ? await exportSessions(options) : await exportSession(options);
     const results: ExportResult[] = 'exports' in result ? result.exports : [result];
+    if (config.redactReport) {
+      const counts = Object.fromEntries(config.redactionRules.map((rule) => [rule.name, 0]));
+      for (const item of results) {
+        const content = item.content ?? (await readFile(item.outPath, 'utf8'));
+        for (const rule of config.redactionRules)
+          counts[rule.name] = (counts[rule.name] ?? 0) + content.split(`[REDACTED:${rule.name}]`).length - 1;
+      }
+      for (const [name, count] of Object.entries(counts)) console.error(`Redacted ${name}: ${count}`);
+    }
     if (config.stdout) console.log(result.content ?? '');
     else if (config.json) console.log(JSON.stringify(result, null, 2));
     else if (!config.quiet)
