@@ -4,7 +4,7 @@ export interface Message {
   role: 'user' | 'assistant';
   text: string;
   ts?: number;
-  toolCalls?: Array<{ name: string; target?: string }>;
+  toolCalls?: Array<{ name: string; target?: string; filePath?: string }>;
 }
 
 export interface RedactionRule {

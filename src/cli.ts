@@ -25,6 +25,7 @@ import { sinceTimestamp } from './filters.js';
 import { watchSession } from './watch.js';
 import { archiveSessions, verifyArchive } from './archive.js';
 import { auditPaths } from './audit.js';
+import { pullRequestNotes } from './pr.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -86,6 +87,7 @@ const COMMANDS = [
   'document',
   'list',
   'search',
+  'pr',
   'doctor',
   'cache',
   'completion',
@@ -343,6 +345,21 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         console.log('No findings.');
     }
     return result.findings.length > 0 ? 6 : 0;
+  }
+  if (command === 'pr') {
+    if (args.length > 0) throw new UsageError('Usage: pr [--from <tool>] [--out <file>]');
+    const result = await pullRequestNotes({
+      cwd: process.cwd(),
+      from: config.from,
+      out: config.out,
+      explicitOut: config.explicitOut,
+      redactionRules: config.redactionRules,
+    });
+    if (config.out === undefined) console.log(result.content);
+    else if (!config.quiet) console.log(config.out);
+    if (result.filesTouched.length === 0)
+      console.error('Files touched omitted: this session has no exposed file_path values in tool calls.');
+    return 0;
   }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
