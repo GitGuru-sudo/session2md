@@ -2,6 +2,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { access, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import {
@@ -18,7 +19,7 @@ import { SessionCache } from './cache.js';
 import { ADAPTERS } from './adapters/registry.js';
 import { installCommands, installHooks } from './install.js';
 import { hookLogPath, lastHookLogLines, logHookError } from './hook-log.js';
-import { sessionLocations } from './locations.js';
+import { claudeHome, sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
 import { sinceTimestamp } from './filters.js';
 import { watchSession } from './watch.js';
@@ -404,10 +405,41 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         };
       })
     );
+    let claudeRetention: { settingsPath: string; status: string; cleanupPeriodDays?: number };
+    const settingsPath = join(claudeHome(), 'settings.json');
+    try {
+      const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as unknown;
+      if (settings === null || typeof settings !== 'object' || Array.isArray(settings))
+        throw new Error('settings.json must contain a JSON object');
+      const value = (settings as Record<string, unknown>).cleanupPeriodDays;
+      claudeRetention =
+        value === undefined
+          ? { settingsPath, status: 'unset' }
+          : { settingsPath, status: 'set', cleanupPeriodDays: Number(value) };
+    } catch (error) {
+      claudeRetention = {
+        settingsPath,
+        status: `unreadable or invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    const codexSessions = ADAPTERS.find((adapter) => adapter.name === 'codex')?.list('', undefined) ?? [];
+    const codex = {
+      sessionCount: codexSessions.length,
+      oldestSessionDate:
+        codexSessions.length === 0
+          ? null
+          : new Date(Math.min(...codexSessions.map((session) => session.mtimeMs))).toISOString(),
+    };
     const report = {
       node: process.version,
       cwd: process.cwd(),
       tools,
+      retention: {
+        claude: claudeRetention,
+        codex,
+        inspectedSettings: 'user-level only; managed and project settings are not inspected',
+        suggestion: 'Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.',
+      },
       config,
       cache: new SessionCache().file,
       hookLog: { path: hookLogPath(), lines: await lastHookLogLines() },
@@ -421,6 +453,11 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         console.log(
           `${tool.name}: ${tool.path}; ${tool.readable ? 'readable' : 'not readable'}; ${tool.detected ? 'detected' : 'not detected'}; ${tool.supported ? 'supported' : 'planned'}; schema ${tool.schemaVersion}`
         );
+      console.log(
+        `Claude retention: ${claudeRetention.status === 'unset' ? 'cleanupPeriodDays unset; default is 30 days; Claude Code deletes transcripts older than this at startup, so older sessions are lost unless archived' : claudeRetention.status === 'set' ? `cleanupPeriodDays: ${claudeRetention.cleanupPeriodDays}` : claudeRetention.status}`
+      );
+      console.log('Managed/project settings are not inspected. Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.');
+      console.log(`Codex sessions: ${codex.sessionCount}; oldest session date: ${codex.oldestSessionDate ?? 'none'}`);
       console.log(`Config: ${JSON.stringify(config)}`);
       console.log(`Hook log: ${report.hookLog.path}`);
       for (const line of report.hookLog.lines) console.log(line);
