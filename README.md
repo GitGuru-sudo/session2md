@@ -256,6 +256,7 @@ Use `session2md doctor`, then `session2md list --from claude`, `--from codex`, o
 | `3` | No matching session |
 | `4` | Corrupt / unsupported format |
 | `5` | Permission error |
+| `6` | Audit findings present |
 
 Shell completions: `session2md completion bash`, `zsh`, or `fish`. Source the generated script with your shell's normal completion setup.
 

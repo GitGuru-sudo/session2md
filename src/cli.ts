@@ -24,6 +24,7 @@ import { offerGitignore } from './gitignore.js';
 import { sinceTimestamp } from './filters.js';
 import { watchSession } from './watch.js';
 import { archiveSessions, verifyArchive } from './archive.js';
+import { auditPaths } from './audit.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -313,6 +314,18 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     if (config.json) console.log(JSON.stringify({ sessions: entries }, null, 2));
     else if (!config.quiet) console.log(`Archived ${entries.length} sessions.`);
     return 0;
+  }
+  if (command === 'audit') {
+    const result = await auditPaths(args);
+    if (config.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      for (const finding of result.findings)
+        console.log(`${finding.file}:${finding.line}: ${finding.rule} (${finding.matchLength} chars)`);
+      for (const warning of result.warnings) console.error(`Warning: ${warning}`);
+      if (result.findings.length === 0 && result.warnings.length === 0 && !config.quiet)
+        console.log('No findings.');
+    }
+    return result.findings.length > 0 ? 6 : 0;
   }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
