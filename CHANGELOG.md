@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/GitGuru-sudo/session2md/compare/v0.3.1...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* add additive custom redaction rules ([598dada](https://github.com/GitGuru-sudo/session2md/commit/598dada688d34c45572b81acd867e7f9d350f5bd))
+* add pull request session notes ([3a86817](https://github.com/GitGuru-sudo/session2md/commit/3a86817e1b32b5b2fb067595fd08f390fc3b3933))
+* add regex and context search ([0a85ecb](https://github.com/GitGuru-sudo/session2md/commit/0a85ecb275c503f329a7429873fff936ef3a93ae))
+* add Safe Archive v0.4.0 features ([dc8f98f](https://github.com/GitGuru-sudo/session2md/commit/dc8f98fba2e0f843ca80706cc24e8e8bf6f64eb4))
+* add safe session archive and verification ([5ccecfe](https://github.com/GitGuru-sudo/session2md/commit/5ccecfee602b388d7ccaa80578c69a306ad3fa1d))
+* report transcript retention in doctor ([e3aebe1](https://github.com/GitGuru-sudo/session2md/commit/e3aebe164d9a9b30aed57a0f7b3c8bf5a78453cc))
+* scan files for redaction findings ([16ba4ff](https://github.com/GitGuru-sudo/session2md/commit/16ba4ff699b9334b0692732511bdc8aa1eff2244))
+
 ## [0.3.1](https://github.com/GitGuru-sudo/session2md/compare/v0.3.0...v0.3.1) (2027-01-01)
 
 

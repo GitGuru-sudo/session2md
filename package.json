@@ -1,6 +1,6 @@
 {
   "name": "session2md",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Export AI coding CLI session conversations to a single Markdown file",
   "homepage": "https://www.session2md.xyz/",
   "type": "module",
