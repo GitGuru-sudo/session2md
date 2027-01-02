@@ -28,6 +28,8 @@ const DEFAULTS: ResolvedConfig = {
   toc: false,
   redactionRules: [],
   redactReport: false,
+  regex: false,
+  context: undefined,
 };
 
 type FlagValue = string | boolean | undefined;
@@ -128,6 +130,12 @@ export function loadConfig(
     return { name, pattern: rule.pattern, flags: normalizedFlags };
   });
   raw.redactionRules = validatedRules;
+  if (raw.context !== undefined) {
+    const context = Number(raw.context);
+    if (!Number.isSafeInteger(context) || context < 0 || context > 10)
+      throw new UsageError('--context must be an integer from 0 to 10');
+    raw.context = context;
+  }
   if (!['auto', 'claude', 'codex', 'gemini', 'opencode', 'cursor'].includes(String(raw.from))) {
     throw new UsageError(`Unknown tool: ${String(raw.from)}`);
   }

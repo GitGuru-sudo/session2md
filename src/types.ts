@@ -112,5 +112,7 @@ export interface ResolvedConfig {
   toc: boolean;
   redactionRules: RedactionRule[];
   redactReport: boolean;
+  regex: boolean;
+  context?: number;
   explicitOut?: boolean;
 }

@@ -748,7 +748,14 @@ export async function listIndexedSessions(
 
 export async function searchSessions(
   query: string,
-  options: { cwd?: string; out?: string; from?: ToolId | 'auto'; since?: string } = {}
+  options: {
+    cwd?: string;
+    out?: string;
+    from?: ToolId | 'auto';
+    since?: string;
+    regex?: boolean;
+    context?: number;
+  } = {}
 ): Promise<SearchMatch[]> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const path = sessionIndexPath(cwd, options.out);
@@ -759,6 +766,6 @@ export async function searchSessions(
       : index.sessions.filter(
           (session) => Date.parse(session.startedAt) >= sinceTimestamp(options.since ?? '')
         );
-  const matches = await searchIndexedSessions(sessions, query, options.from, path);
+  const matches = await searchIndexedSessions(sessions, query, options.from, path, options);
   return matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

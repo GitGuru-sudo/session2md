@@ -32,7 +32,7 @@ const VERSION = (
     version: string;
   }
 ).version;
-const VALUE_FLAGS = new Set(['from', 'out', 'since', 'format']);
+const VALUE_FLAGS = new Set(['from', 'out', 'since', 'format', 'context']);
 const BOOL_FLAGS = new Set([
   'all',
   'list',
@@ -53,6 +53,7 @@ const BOOL_FLAGS = new Set([
   'copy',
   'toc',
   'redactReport',
+  'regex',
 ]);
 const LONG_FLAGS = [
   'from',
@@ -78,6 +79,8 @@ const LONG_FLAGS = [
   'format',
   'toc',
   'redact-report',
+  'regex',
+  'context',
 ];
 const COMMANDS = [
   'document',
@@ -367,11 +370,17 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       out: config.out,
       from: config.from,
       since: config.since,
+      regex: config.regex,
+      context: config.context,
     });
     if (config.json) console.log(JSON.stringify(matches, null, 2));
     else if (matches.length === 0) console.error(`No matches for ${JSON.stringify(args[0])}`);
     else if (!config.quiet)
-      for (const match of matches) console.log(`${match.file}:${match.line}: ${match.snippet}`);
+      for (const match of matches) {
+        for (const line of match.before ?? []) console.log(`${match.file}:${line.line}- ${line.text}`);
+        console.log(`${match.file}:${match.line}: ${match.snippet}`);
+        for (const line of match.after ?? []) console.log(`${match.file}:${line.line}- ${line.text}`);
+      }
     return matches.length === 0 ? 3 : 0;
   }
   if (command === 'document') {
