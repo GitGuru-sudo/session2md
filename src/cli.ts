@@ -23,6 +23,7 @@ import { claudeHome, sessionLocations } from './locations.js';
 import { offerGitignore } from './gitignore.js';
 import { sinceTimestamp } from './filters.js';
 import { watchSession } from './watch.js';
+import { archiveSessions, verifyArchive } from './archive.js';
 import type { ExportResult, ResolvedConfig } from './types.js';
 
 const VERSION = (
@@ -291,6 +292,27 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       quiet: config.quiet,
       explicitOut: config.explicitOut,
     });
+  }
+  if (command === 'archive') {
+    if (args[0] === 'verify') {
+      if (args.length > 1) throw new UsageError('Usage: archive verify [--out <dir>] [--json]');
+      const result = await verifyArchive(process.cwd(), config.out, config.explicitOut);
+      if (config.json) console.log(JSON.stringify(result, null, 2));
+      else if (!config.quiet)
+        console.log(result.clean ? 'Archive is clean.' : `Archive issues: ${JSON.stringify(result)}`);
+      return result.clean ? 0 : 1;
+    }
+    if (args.length > 0) throw new UsageError('Usage: archive [--from <tool>] [--out <dir>] [--since <value>]');
+    const entries = await archiveSessions({
+      cwd: process.cwd(),
+      from: config.from,
+      out: config.out,
+      since: config.since,
+      explicitOut: config.explicitOut,
+    });
+    if (config.json) console.log(JSON.stringify({ sessions: entries }, null, 2));
+    else if (!config.quiet) console.log(`Archived ${entries.length} sessions.`);
+    return 0;
   }
   if (command === 'list') {
     if (args.length > 0) throw new UsageError('list does not accept positional arguments');
