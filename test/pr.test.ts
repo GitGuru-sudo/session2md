@@ -13,7 +13,10 @@ async function makeProject(events: unknown[]): Promise<string> {
   const home = join(cwd, '.claude');
   const project = join(home, 'projects', cwd.replace(/[^a-zA-Z0-9-]/g, '-'));
   await mkdir(project, { recursive: true });
-  await writeFile(join(project, 'session.jsonl'), `${events.map((event) => JSON.stringify(event)).join('\n')}\n`);
+  await writeFile(
+    join(project, 'session.jsonl'),
+    `${events.map((event) => JSON.stringify(event)).join('\n')}\n`
+  );
   process.env.CLAUDE_CONFIG_DIR = home;
   return cwd;
 }
@@ -43,7 +46,10 @@ test('pr prints deterministic redacted prompts, tool counts and exposed file pat
   console.error = (...args: unknown[]) => errors.push(String(args[0]));
   try {
     process.chdir(cwd);
-    await writeFile(join(cwd, '.session2mdrc.json'), JSON.stringify({ redact: { rules: [{ name: 'internal-id', pattern: 'ACME-[0-9]{6}' }] } }));
+    await writeFile(
+      join(cwd, '.session2mdrc.json'),
+      JSON.stringify({ redact: { rules: [{ name: 'internal-id', pattern: 'ACME-[0-9]{6}' }] } })
+    );
     assert.equal(await run(['node', 'cli', 'pr', '--from', 'claude', '--no-redact']), 0);
     const first = logs.join('\n');
     assert.match(first, /^<!-- session2md -->\n<details>/);

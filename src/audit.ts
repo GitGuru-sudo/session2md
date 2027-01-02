@@ -20,7 +20,10 @@ export interface AuditResult {
   warnings: string[];
 }
 
-export async function auditPaths(paths: string[], customRules: RedactionRule[] = []): Promise<AuditResult> {
+export async function auditPaths(
+  paths: string[],
+  customRules: RedactionRule[] = []
+): Promise<AuditResult> {
   if (paths.length === 0) throw new UsageError('Usage: audit <path...> [--json]');
   const files = new Set<string>();
   const warnings: string[] = [];
@@ -66,7 +69,11 @@ export async function auditPaths(paths: string[], customRules: RedactionRule[] =
       mapFsError(error, file);
     }
     const patterns = [
-      ...REDACTION_PATTERNS.map((pattern) => ({ name: pattern.name, source: pattern.re.source, flags: pattern.re.flags })),
+      ...REDACTION_PATTERNS.map((pattern) => ({
+        name: pattern.name,
+        source: pattern.re.source,
+        flags: pattern.re.flags,
+      })),
       ...customRules.map((rule) => ({ name: rule.name, source: rule.pattern, flags: rule.flags })),
     ];
     for (const pattern of patterns) {
@@ -79,6 +86,8 @@ export async function auditPaths(paths: string[], customRules: RedactionRule[] =
       }
     }
   }
-  findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+  findings.sort(
+    (a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule)
+  );
   return { findings, warnings };
 }

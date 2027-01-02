@@ -24,7 +24,9 @@ test('audit scans supported files recursively and JSON never includes a matched 
     assert.equal(await run(['node', 'cli', 'audit', '.', '--json']), 6);
     const json = logs.join('\n');
     assert.doesNotMatch(json, new RegExp(secret));
-    const report = JSON.parse(json) as { findings: Array<{ line: number; rule: string; matchLength: number }> };
+    const report = JSON.parse(json) as {
+      findings: Array<{ line: number; rule: string; matchLength: number }>;
+    };
     assert.equal(report.findings.length, 1);
     assert.equal(report.findings[0]?.line, 2);
     assert.equal(report.findings[0]?.rule, 'github-ghp');

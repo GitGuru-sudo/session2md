@@ -226,16 +226,25 @@ describe('CLI run', () => {
       assert.match(JSON.stringify(report), /managed and project settings are not inspected/);
       await writeFile(settings, '{"cleanupPeriodDays":3650}');
       report = await readReport();
-      assert.equal((report.retention as { claude: { cleanupPeriodDays: number } }).claude.cleanupPeriodDays, 3650);
+      assert.equal(
+        (report.retention as { claude: { cleanupPeriodDays: number } }).claude.cleanupPeriodDays,
+        3650
+      );
       await writeFile(settings, '{');
       report = await readReport();
-      assert.match((report.retention as { claude: { status: string } }).claude.status, /unreadable or invalid JSON/);
+      assert.match(
+        (report.retention as { claude: { status: string } }).claude.status,
+        /unreadable or invalid JSON/
+      );
       await import('node:fs/promises').then(({ unlink }) => unlink(settings));
       report = await readReport();
       assert.match((report.retention as { claude: { status: string } }).claude.status, /ENOENT/);
       await mkdir(settings);
       report = await readReport();
-      assert.match((report.retention as { claude: { status: string } }).claude.status, /EISDIR|illegal operation/i);
+      assert.match(
+        (report.retention as { claude: { status: string } }).claude.status,
+        /EISDIR|illegal operation/i
+      );
     } finally {
       console.log = originalLog;
     }

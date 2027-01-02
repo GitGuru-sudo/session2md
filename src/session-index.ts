@@ -45,8 +45,8 @@ function isIndexedSession(value: unknown): value is IndexedSession {
     Number.isFinite(entry.mtime) &&
     Number.isFinite(entry.size) &&
     typeof entry.sourcePath === 'string' &&
-    typeof entry.exportPath === 'string'
-    && (entry.redactionRulesHash === undefined || typeof entry.redactionRulesHash === 'string')
+    typeof entry.exportPath === 'string' &&
+    (entry.redactionRulesHash === undefined || typeof entry.redactionRulesHash === 'string')
   );
 }
 
@@ -150,7 +150,8 @@ export async function searchIndexedSessions(
     for await (const line of streamLines(session.exportPath)) lines.push(line);
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index] ?? '';
-      if (matcher === undefined ? !line.toLocaleLowerCase().includes(needle) : !matcher.test(line)) continue;
+      if (matcher === undefined ? !line.toLocaleLowerCase().includes(needle) : !matcher.test(line))
+        continue;
       const match: SearchMatch = {
         file: session.exportPath,
         line: index + 1,

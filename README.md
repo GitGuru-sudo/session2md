@@ -21,12 +21,16 @@ Export local **Claude Code**, **Codex CLI**, and verified **Cursor** sessions in
 - [Quick start](#quick-start)
 - [What it produces](#what-it-produces)
 - [Choose what to save](#choose-what-to-save)
+- [Safe archive and retention](#safe-archive-and-retention)
 - [Watch](#watch)
 - [Index, list, and search](#index-list-and-search)
+- [Audit](#audit)
 - [Privacy and file safety](#privacy-and-file-safety)
 - [Incremental exports](#incremental-exports)
 - [Table of contents](#table-of-contents)
 - [Configuration](#configuration)
+- [Custom redaction rules](#custom-redaction-rules)
+- [Pull request notes](#pull-request-notes)
 - [Supported tools](#supported-tools)
 - [Slash commands and automatic saves](#slash-commands-and-automatic-saves)
 - [Programmatic API](#programmatic-api)
@@ -37,6 +41,8 @@ Export local **Claude Code**, **Codex CLI**, and verified **Cursor** sessions in
 ## Why session2md?
 
 When a coding assistant hits a usage limit, session2md helps keep the local conversation history available for later reference. It preserves the work that led to a change, uses zero runtime dependencies, and reads and writes locally without network calls.
+
+Some agents delete old transcripts by default. session2md archives readable, redacted Markdown so those conversations can be kept for later reference.
 ## Install
 
 Requires **Node.js 22.5 or newer**.
@@ -125,11 +131,24 @@ Intentional whitespace inside message text — including code blocks — is pres
 | `session2md --toc` | Add links to user messages in the Markdown export |
 | `session2md --dry-run --json` | Preview without creating or modifying files |
 | `session2md doctor --json` | Tool detection, resolved configuration, Node version, cache path |
+| `session2md archive` | Redacted Markdown archive and `manifest.json` in `.session2md/archive/` |
+| `session2md archive verify --json` | Verify archived file hashes, missing files, and extras |
+| `session2md audit . --json` | Find built-in and configured secret patterns without printing matches |
+| `session2md search 'build.*error' --regex --context 2` | Regex search with two nearby lines |
+| `session2md pr` | Collapsed, redacted PR notes from the latest project session |
 | `session2md cache clear` | Clear cached export metadata |
 
 `--since` also filters `list` and `search` by session start date. `--stdout` with `--all` requires `--merge`. A custom missing output parent requires `--mkdir`; default `.session2md/` directories are created automatically. Existing generated files are replaced; handwritten files require `--force`.
 
 Generated Markdown starts with YAML frontmatter, followed immediately by the `<!-- session2md -->` ownership marker. The date is the session start time; branch appears only inside a Git repository. Merged archives use one archive-level frontmatter block followed by session sections.
+
+## Safe archive and retention
+
+`session2md doctor` reads only the user-level Claude `settings.json` in `CLAUDE_CONFIG_DIR` (default `~/.claude`). It reports `cleanupPeriodDays`; when unset it explains the 30-day default and that Claude Code deletes older transcripts at startup. It never edits settings and says managed/project settings are not inspected. It suggests a large value such as `3650`; recent versions reject `0`. Doctor also reports the Codex session count and oldest session file date without making retention claims.
+
+`session2md archive [--from <tool>] [--out <dir>] [--since <value>]` writes redacted Markdown with frontmatter into `.session2md/archive/` by default. It reuses the incremental export cache and session index. `manifest.json` records each session's source and export metadata, SHA-256, archive time, and whether the source is missing. If a source later disappears, its archived Markdown is kept and the manifest marks it `sourceMissing: true`; unchanged sources do not rewrite their export.
+
+Run `session2md archive verify [--out <dir>] [--json]` to recompute every listed export hash and report missing, modified, or extra archive files. It is read-only and exits `1` when it finds an issue.
 
 ```md
 ---
@@ -155,7 +174,11 @@ Please inspect the build.
 
 Running `session2md --all` maintains `.session2md/index.json` alongside the default exports. With `--all --out <directory>`, the index is written to `<directory>/index.json`. Entries record each session's tool, redacted title, cwd, start time, message count, source path and modification metadata, and export path. Unchanged sources (same modification time and size) are skipped; missing exports are recreated. A corrupt index is rebuilt with a warning.
 
-`session2md list` shows indexed sessions newest first; add `--json` for structured output. `session2md search <query>` performs a case-insensitive substring search in indexed Markdown exports and prints each file, line number, and snippet. Add `--from claude`, `--from codex`, or `--from cursor` to filter either command. Search exits with code `3` when there are no matches. Run `--all` to refresh the index after new sessions are found.
+`session2md list` shows indexed sessions newest first; add `--json` for structured output. `session2md search <query>` performs a case-insensitive substring search in indexed Markdown exports and prints each file, line number, and snippet. `--regex` treats the query as a regular expression; invalid expressions exit `2`. `--context <n>` prints up to 10 lines before and after each match. `--since <value>` filters sessions by start date. Add `--from claude`, `--from codex`, or `--from cursor` to filter either command. Search exits with code `3` when there are no matches. Run `--all` to refresh the index after new sessions are found.
+
+## Audit
+
+`session2md audit <path...> [--json]` scans `.md`, `.json`, `.jsonl`, and `.txt` files, including files under directories. It skips symlinks and files larger than 8 MB with a warning. Findings show the file, line, rule label, and match length; matched text and its prefix are never printed. Audit exits `0` when clean, `6` when it finds matches, `2` for bad usage, and `5` for permission errors. It never changes the scanned files.
 
 ## Watch
 
@@ -202,7 +225,9 @@ Precedence: **CLI flags → `SESSION2MD_*` environment → project `.session2mdr
 
 All flags have environment equivalents, such as `SESSION2MD_FROM`, `SESSION2MD_DRY_RUN`, `SESSION2MD_NO_CACHE`, and `SESSION2MD_NO_REDACT`. Boolean environment values accept `1`, `true`, `yes`, or `on`. Both `SESSION2MD_NO_CACHE` and `SESSION2MD_NOCACHE` work. `DEBUG=session2md` or `--debug` enables stack traces.
 
-Custom redaction rules in `.session2mdrc.json` are additive to the built-in rules:
+## Custom redaction rules
+
+Custom rules are additive to the built-in rules and apply to exports, archives, audit, and watch. Configure rules in `.session2mdrc.json`:
 
 ```json
 {
@@ -214,7 +239,11 @@ Custom redaction rules in `.session2mdrc.json` are additive to the built-in rule
 }
 ```
 
-Rule names use letters, digits, and dashes; patterns are limited to 300 characters and flags use `g` and/or `i`. Custom regexes are user-supplied, and a badly written pattern can be slow. `--redact-report` prints counts by custom rule name without match values.
+Rule names use letters, digits, and dashes; patterns are limited to 300 characters and flags use `g` and/or `i`. Custom regexes are user-supplied, and a badly written pattern can be slow. Changing rules triggers a full export rebuild. `--redact-report` prints counts per custom rule name without matched values.
+
+## Pull request notes
+
+`session2md pr [--from <tool>] [--out <file>]` prints a deterministic Markdown block inside a collapsed `<details>` element. It contains numbered user prompts truncated to 120 characters after redaction and tool-call counts by name. It includes a “Files touched” list only when the selected session exposes explicit file paths in tool calls; otherwise the section is omitted and the CLI reports that omission on stderr. It reads local session data and makes no LLM, network, or git writes.
 
 ### Supported tools
 

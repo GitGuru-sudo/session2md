@@ -525,14 +525,22 @@ test('indexed exports skip unchanged sources and list/search indexed Markdown', 
 });
 
 test('search supports regex, bounded context and since filters with usage errors', async () => {
-  const f = await fixture(user('before context') + assistant('target line') + user('after context'));
+  const f = await fixture(
+    user('before context') + assistant('target line') + user('after context')
+  );
   await exportSessions({ cwd: f.cwd });
   const regex = await searchSessions('target\\s+line', { cwd: f.cwd, regex: true, context: 10 });
   assert.equal(regex.length, 1);
   assert.ok((regex[0]?.before?.length ?? 0) > 0);
   assert.ok((regex[0]?.after?.length ?? 0) > 0);
-  assert.deepEqual(await searchSessions('target\\s+line', { cwd: f.cwd, regex: true, since: '2099-01-01' }), []);
-  assert.equal((await cli(f.cwd, 'search', 'target\\s+line', '--regex', '--context', '10', '--json')).code, 0);
+  assert.deepEqual(
+    await searchSessions('target\\s+line', { cwd: f.cwd, regex: true, since: '2099-01-01' }),
+    []
+  );
+  assert.equal(
+    (await cli(f.cwd, 'search', 'target\\s+line', '--regex', '--context', '10', '--json')).code,
+    0
+  );
   assert.equal((await cli(f.cwd, 'search', '[', '--regex')).code, 2);
   assert.equal((await cli(f.cwd, 'search', 'target', '--context', '11')).code, 2);
   assert.equal((await cli(f.cwd, 'search', 'target', '--context', '1.5')).code, 2);

@@ -41,16 +41,21 @@ export async function pullRequestNotes(options: {
     '',
     '## User prompts',
     '',
-    ...(prompts.length === 0 ? ['No user prompts.'] : prompts.map((prompt, index) => `${index + 1}. ${prompt}`)),
+    ...(prompts.length === 0
+      ? ['No user prompts.']
+      : prompts.map((prompt, index) => `${index + 1}. ${prompt}`)),
     '',
     '## Tool calls',
     '',
     ...(toolCounts.size === 0
       ? ['No tool calls.']
-      : [...toolCounts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => `- ${name}: ${count}`)),
+      : [...toolCounts.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([name, count]) => `- ${name}: ${count}`)),
   ];
   const filesTouched = [...files].sort();
-  if (filesTouched.length > 0) lines.push('', '## Files touched', '', ...filesTouched.map((path) => `- ${path}`));
+  if (filesTouched.length > 0)
+    lines.push('', '## Files touched', '', ...filesTouched.map((path) => `- ${path}`));
   lines.push('', '</details>', '');
   const content = lines.join('\n');
   if (options.out !== undefined) {

@@ -158,11 +158,16 @@ test('watch incrementally updates and custom-redacts the newest session, switche
   const f = await fixture();
   await writeFile(
     join(f.cwd, '.session2mdrc.json'),
-    JSON.stringify({ redact: { rules: [{ name: 'internal-id', pattern: 'ACME-[0-9]{6}', flags: 'g' }] } })
+    JSON.stringify({
+      redact: { rules: [{ name: 'internal-id', pattern: 'ACME-[0-9]{6}', flags: 'g' }] },
+    })
   );
   await writeFile(
     f.path,
-    JSON.stringify({ type: 'user', message: { role: 'user', content: 'Initial watch ACME-123456' } }) + '\n'
+    JSON.stringify({
+      type: 'user',
+      message: { role: 'user', content: 'Initial watch ACME-123456' },
+    }) + '\n'
   );
   const cliPath = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const child = spawn(

@@ -466,7 +466,12 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
               (
                 await Promise.all(
                   sessions.map(({ adapter, session }) =>
-                    collectUserTitles(adapter, session, options.redact !== false, options.redactionRules)
+                    collectUserTitles(
+                      adapter,
+                      session,
+                      options.redact !== false,
+                      options.redactionRules
+                    )
                   )
                 )
               ).flat()
@@ -499,7 +504,11 @@ export async function exportSessions(options: ExportSessionOptions = {}): Promis
           let lastMessageHash: string | undefined;
           let sectionWritten = false;
           const consume = async (batch: Message[]): Promise<void> => {
-            const redacted = redactMessages(batch, options.redact !== false, options.redactionRules);
+            const redacted = redactMessages(
+              batch,
+              options.redact !== false,
+              options.redactionRules
+            );
             redactedCount += redacted.count;
             const normalized = normalizeMessages(redacted.messages);
             const fingerprint = (m: Message): string =>

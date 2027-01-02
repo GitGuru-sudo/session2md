@@ -81,7 +81,8 @@ export function redactPatterns(
     const matches = out.match(re);
     const found = matches === null ? 0 : matches.length;
     count += found;
-    if (customRules.length > 0) ruleCounts[REDACTION_PATTERNS.find((item) => item.re === re)?.name ?? 'built-in'] = found;
+    if (customRules.length > 0)
+      ruleCounts[REDACTION_PATTERNS.find((item) => item.re === re)?.name ?? 'built-in'] = found;
     out = out.replace(re, replacement);
   }
   for (const rule of customRules) {
@@ -94,4 +95,3 @@ export function redactPatterns(
   }
   return customRules.length > 0 ? { text: out, count, ruleCounts } : { text: out, count };
 }
-

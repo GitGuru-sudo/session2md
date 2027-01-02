@@ -87,6 +87,8 @@ const COMMANDS = [
   'document',
   'list',
   'search',
+  'archive',
+  'audit',
   'pr',
   'doctor',
   'cache',
@@ -107,6 +109,9 @@ Commands:
   document             Export the newest session for this project (default)
   list [--json]        List indexed exported sessions, newest first
   search <query>       Search indexed Markdown exports
+  archive [verify]     Create or verify a redacted Markdown archive
+  audit <path...>      Scan files for redaction findings
+  pr                   Print collapsed notes from the latest project session
   doctor               Inspect detected tools, config, and cache location
   cache clear          Clear the local export cache
   completion <shell>   Print bash, zsh, or fish completions
@@ -120,6 +125,8 @@ Flags:
   --all                Export all project sessions with an index.md manifest
   --merge              With --all --out <file>, create one Markdown archive
   --since <value>      Filter by 7d, 24h, 2w, or YYYY-MM-DD
+  --regex              Treat a search query as a regular expression
+  --context <n>        Search context lines, from 0 to 10
   --stdout             Print Markdown without writing or caching
   --copy               Copy the export to the system clipboard
   --format <format>    Write Markdown or structured JSON
@@ -134,6 +141,7 @@ Flags:
   --dry-run            Preview without creating files or directories
   --no-cache           Read the session from the beginning; do not update cache
   --no-redact          Preserve credentials verbatim
+  --redact-report      Print custom redaction counts after export/archive
   --debug              Show error stack traces (also DEBUG=session2md)
   --hook               Export to .session2md/last.md; paths stay inside cwd
   --version, -v        Print version
@@ -143,6 +151,11 @@ Examples:
   document
   session2md list --json
   session2md search "authentication error" --from claude
+  session2md search "build.*error" --regex --context 2
+  session2md archive
+  session2md archive verify --json
+  session2md audit . --json
+  session2md pr
   session2md --from codex --out ./chat.md
   session2md --all
   session2md --all --merge --out ./archive.md
@@ -308,10 +321,13 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       const result = await verifyArchive(process.cwd(), config.out, config.explicitOut);
       if (config.json) console.log(JSON.stringify(result, null, 2));
       else if (!config.quiet)
-        console.log(result.clean ? 'Archive is clean.' : `Archive issues: ${JSON.stringify(result)}`);
+        console.log(
+          result.clean ? 'Archive is clean.' : `Archive issues: ${JSON.stringify(result)}`
+        );
       return result.clean ? 0 : 1;
     }
-    if (args.length > 0) throw new UsageError('Usage: archive [--from <tool>] [--out <dir>] [--since <value>]');
+    if (args.length > 0)
+      throw new UsageError('Usage: archive [--from <tool>] [--out <dir>] [--since <value>]');
     const entries = await archiveSessions({
       cwd: process.cwd(),
       from: config.from,
@@ -339,7 +355,9 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     if (config.json) console.log(JSON.stringify(result, null, 2));
     else {
       for (const finding of result.findings)
-        console.log(`${finding.file}:${finding.line}: ${finding.rule} (${finding.matchLength} chars)`);
+        console.log(
+          `${finding.file}:${finding.line}: ${finding.rule} (${finding.matchLength} chars)`
+        );
       for (const warning of result.warnings) console.error(`Warning: ${warning}`);
       if (result.findings.length === 0 && result.warnings.length === 0 && !config.quiet)
         console.log('No findings.');
@@ -358,7 +376,9 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     if (config.out === undefined) console.log(result.content);
     else if (!config.quiet) console.log(config.out);
     if (result.filesTouched.length === 0)
-      console.error('Files touched omitted: this session has no exposed file_path values in tool calls.');
+      console.error(
+        'Files touched omitted: this session has no exposed file_path values in tool calls.'
+      );
     return 0;
   }
   if (command === 'list') {
@@ -394,9 +414,11 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
     else if (matches.length === 0) console.error(`No matches for ${JSON.stringify(args[0])}`);
     else if (!config.quiet)
       for (const match of matches) {
-        for (const line of match.before ?? []) console.log(`${match.file}:${line.line}- ${line.text}`);
+        for (const line of match.before ?? [])
+          console.log(`${match.file}:${line.line}- ${line.text}`);
         console.log(`${match.file}:${match.line}: ${match.snippet}`);
-        for (const line of match.after ?? []) console.log(`${match.file}:${line.line}- ${line.text}`);
+        for (const line of match.after ?? [])
+          console.log(`${match.file}:${line.line}- ${line.text}`);
       }
     return matches.length === 0 ? 3 : 0;
   }
@@ -430,9 +452,11 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       for (const item of results) {
         const content = item.content ?? (await readFile(item.outPath, 'utf8'));
         for (const rule of config.redactionRules)
-          counts[rule.name] = (counts[rule.name] ?? 0) + content.split(`[REDACTED:${rule.name}]`).length - 1;
+          counts[rule.name] =
+            (counts[rule.name] ?? 0) + content.split(`[REDACTED:${rule.name}]`).length - 1;
       }
-      for (const [name, count] of Object.entries(counts)) console.error(`Redacted ${name}: ${count}`);
+      for (const [name, count] of Object.entries(counts))
+        console.error(`Redacted ${name}: ${count}`);
     }
     if (config.stdout) console.log(result.content ?? '');
     else if (config.json) console.log(JSON.stringify(result, null, 2));
@@ -507,7 +531,8 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         status: `unreadable or invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
-    const codexSessions = ADAPTERS.find((adapter) => adapter.name === 'codex')?.list('', undefined) ?? [];
+    const codexSessions =
+      ADAPTERS.find((adapter) => adapter.name === 'codex')?.list('', undefined) ?? [];
     const codex = {
       sessionCount: codexSessions.length,
       oldestSessionDate:
@@ -523,7 +548,8 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
         claude: claudeRetention,
         codex,
         inspectedSettings: 'user-level only; managed and project settings are not inspected',
-        suggestion: 'Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.',
+        suggestion:
+          'Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.',
       },
       config,
       cache: new SessionCache().file,
@@ -541,8 +567,12 @@ async function dispatch(command: string, args: string[], config: ResolvedConfig)
       console.log(
         `Claude retention: ${claudeRetention.status === 'unset' ? 'cleanupPeriodDays unset; default is 30 days; Claude Code deletes transcripts older than this at startup, so older sessions are lost unless archived' : claudeRetention.status === 'set' ? `cleanupPeriodDays: ${claudeRetention.cleanupPeriodDays}` : claudeRetention.status}`
       );
-      console.log('Managed/project settings are not inspected. Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.');
-      console.log(`Codex sessions: ${codex.sessionCount}; oldest session date: ${codex.oldestSessionDate ?? 'none'}`);
+      console.log(
+        'Managed/project settings are not inspected. Consider setting cleanupPeriodDays to a large value such as 3650; 0 is rejected by recent versions.'
+      );
+      console.log(
+        `Codex sessions: ${codex.sessionCount}; oldest session date: ${codex.oldestSessionDate ?? 'none'}`
+      );
       console.log(`Config: ${JSON.stringify(config)}`);
       console.log(`Hook log: ${report.hookLog.path}`);
       for (const line of report.hookLog.lines) console.log(line);

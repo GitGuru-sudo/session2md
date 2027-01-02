@@ -109,15 +109,20 @@ export function loadConfig(
   if (rules !== undefined && !Array.isArray(rules))
     throw new UsageError('Invalid redaction rule (redact): rules must be an array');
   const validatedRules = (rules ?? []).map((value: unknown, index: number) => {
-    const rule = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+    const rule =
+      value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
     const name = typeof rule.name === 'string' ? rule.name : '';
     const label = name || `rule-${index + 1}`;
     if (!/^[A-Za-z0-9-]{1,40}$/.test(name))
-      throw new UsageError(`Invalid redaction rule "${label}": name must use 1-40 letters, digits, or dashes`);
+      throw new UsageError(
+        `Invalid redaction rule "${label}": name must use 1-40 letters, digits, or dashes`
+      );
     if (REDACTION_PATTERNS.some((builtIn) => builtIn.name === name))
       throw new UsageError(`Invalid redaction rule "${name}": built-in rule names are reserved`);
     if (typeof rule.pattern !== 'string' || rule.pattern.length > 300)
-      throw new UsageError(`Invalid redaction rule "${name}": pattern is required and must be at most 300 characters`);
+      throw new UsageError(
+        `Invalid redaction rule "${name}": pattern is required and must be at most 300 characters`
+      );
     const flags = rule.flags === undefined ? 'g' : rule.flags;
     if (typeof flags !== 'string' || /[^gi]/.test(flags) || new Set(flags).size !== flags.length)
       throw new UsageError(`Invalid redaction rule "${name}": flags may contain only g and i`);

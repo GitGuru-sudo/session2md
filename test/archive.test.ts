@@ -18,7 +18,10 @@ async function sourceFixture(): Promise<{ cwd: string; source: string; out: stri
   const project = join(root, 'projects', encoded(cwd));
   await mkdir(project, { recursive: true });
   const source = join(project, 'session.jsonl');
-  await writeFile(source, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } })}\n`);
+  await writeFile(
+    source,
+    `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } })}\n`
+  );
   process.env.CLAUDE_CONFIG_DIR = root;
   return { cwd, source, out: join(cwd, '.session2md', 'archive') };
 }
@@ -29,9 +32,14 @@ test('archive creates redacted Markdown, skips unchanged files, updates appended
   process.chdir(fixture.cwd);
   try {
     const fakeToken = 'ghp_' + 'abcdefghijklmnopqrstuvwx1234567890';
-    await appendFile(fixture.source, `${JSON.stringify({ type: 'user', message: { role: 'user', content: fakeToken } })}\n`);
+    await appendFile(
+      fixture.source,
+      `${JSON.stringify({ type: 'user', message: { role: 'user', content: fakeToken } })}\n`
+    );
     assert.equal(await run(['node', 'cli', 'archive', '--from', 'claude']), 0);
-    const files = (await readdir(fixture.out)).filter((name) => name.endsWith('.md') && name !== 'index.md');
+    const files = (await readdir(fixture.out)).filter(
+      (name) => name.endsWith('.md') && name !== 'index.md'
+    );
     assert.equal(files.length, 1);
     const exportPath = join(fixture.out, files[0] ?? '');
     const content = await readFile(exportPath, 'utf8');
@@ -39,18 +47,25 @@ test('archive creates redacted Markdown, skips unchanged files, updates appended
     assert.ok(!content.includes(fakeToken));
     const originalStat = await stat(exportPath);
     const manifestPath = join(fixture.out, 'manifest.json');
-    let manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { sessions: Array<Record<string, unknown>> };
+    let manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+      sessions: Array<Record<string, unknown>>;
+    };
     assert.equal(manifest.sessions[0]?.sourceMissing, false);
     assert.equal(manifest.sessions[0]?.messageCount, 2);
     assert.equal(await run(['node', 'cli', 'archive', '--from', 'claude']), 0);
     assert.equal((await stat(exportPath)).mtimeMs, originalStat.mtimeMs);
-    await appendFile(fixture.source, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'updated' } })}\n`);
+    await appendFile(
+      fixture.source,
+      `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'updated' } })}\n`
+    );
     assert.equal(await run(['node', 'cli', 'archive', '--from', 'claude']), 0);
     assert.match(await readFile(exportPath, 'utf8'), /updated/);
     await unlink(fixture.source);
     assert.equal(await run(['node', 'cli', 'archive', '--from', 'claude']), 0);
     assert.ok((await readFile(exportPath, 'utf8')).includes('updated'));
-    manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { sessions: Array<Record<string, unknown>> };
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+      sessions: Array<Record<string, unknown>>;
+    };
     assert.equal(manifest.sessions[0]?.sourceMissing, true);
   } finally {
     process.chdir(previous);
@@ -67,7 +82,9 @@ test('archive verify reports modified, missing and extra files with exit 1; clea
   try {
     assert.equal(await run(['node', 'cli', 'archive', '--from', 'claude']), 0);
     assert.equal(await run(['node', 'cli', 'archive', 'verify', '--json']), 0);
-    const files = (await readdir(fixture.out)).filter((name) => name.endsWith('.md') && name !== 'index.md');
+    const files = (await readdir(fixture.out)).filter(
+      (name) => name.endsWith('.md') && name !== 'index.md'
+    );
     const exportPath = join(fixture.out, files[0] ?? '');
     await writeFile(exportPath, 'tampered');
     await writeFile(join(fixture.out, 'extra.md'), 'extra');
